@@ -3,6 +3,7 @@ package eseries
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -30,7 +31,11 @@ func (e SystemError) Error() string {
 	if msg == "" {
 		msg = e.Message
 	}
-	return fmt.Sprintf("message: %s code: %s", msg, e.Retcode)
+	code := e.Retcode
+	if code == "" && e.StatusCode != 0 {
+		code = strconv.Itoa(e.StatusCode)
+	}
+	return fmt.Sprintf("message: %s code: %s", msg, code)
 }
 
 // IsUnknownPath reports whether the error means the requested API path does not exist,

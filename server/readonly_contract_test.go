@@ -127,7 +127,7 @@ func TestESeriesGetContract(t *testing.T) {
 				{method: http.MethodGet, path: sysPath + "/volume", status: http.StatusNotFound,
 					resp: `{"servlet":"jersey","message":"Not Found","url":"/devmgr/v2/storage-systems/1/volume","status":"404"}`},
 			},
-			wantText: "message: Not Found",
+			wantText: "message: Not Found code: 404",
 			wantErr:  true,
 		},
 		{
