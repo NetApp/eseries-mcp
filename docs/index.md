@@ -1,21 +1,17 @@
 # E-Series Model Context Protocol Server
 
-The E-Series Model Context Protocol (MCP) server provides MCP clients like GitHub Copilot, Claude Desktop, and other large language models (LLMs) access to your NetApp E-Series and EF-Series storage systems: create automation tools enabling self-service provisioning and lifecycle management.
-
-Supports multi-system management, storage pool and volume lifecycle operations, host and host group management, volume mappings, and snapshots.
+E-Series-MCP gives Model Context Protocol (MCP) clients access to NetApp E-Series and EF-Series storage systems. Use the same server to inspect multiple systems and manage storage pools, volumes, hosts, host groups, volume mappings, and snapshots.
 
 :star2: Use Cases
 
-- **AI-Assisted Storage Management**: Direct integration with AI assistants via MCP
-- **Self-Service Provisioning**: Allow users to provision volumes and map them to hosts through natural language commands.
-- **Data Protection**: Snapshot group and snapshot image management
-- **Multi-System Management**: Manage multiple E-Series storage systems through a single MCP interface.
-- **Custom Workflows**: Create custom workflows and automations tailored to your specific storage environment.
+- **AI-Assisted Storage Management**: Ask an MCP client to inspect storage health, capacity, and events.
+- **Self-Service Provisioning**: Create volumes and map them to hosts.
+- **Data Protection**: Manage snapshot groups and snapshot images.
+- **Multi-System Management**: Manage multiple storage systems through one MCP endpoint.
 
 ## What is MCP?
 
-The [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro) (MCP) is an open standard that enables interactions between MCP clients and external data sources.
-The E-Series MCP server provides APIs for large language models (LLMs) to query and provision E-Series storage objects. This allows you to leverage AI assistants like GitHub Copilot and Claude Desktop to manage your E-Series storage systems through natural language commands.
+The [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro) (MCP) is an open standard that lets clients such as VS Code expose external data and tools to AI assistants. E-Series-MCP provides storage management tools so you can ask questions or request changes in natural language.
 
 ## What You Can Ask
 
@@ -26,18 +22,19 @@ The E-Series MCP server allows you to ask natural language questions about your 
 - create hosts with iSCSI, FC, NVMe-oF, InfiniBand or SAS host ports, and group them into host groups
 - map volumes to hosts and host groups
 - create and delete snapshots
-- read anything else the SANtricity Web Services API exposes, such as drives, controllers and MEL events
-- and much more! See more [examples](examples.md)
+- read storage system resources such as drives, controllers, and Major Event Log (MEL) events
+
+See the [usage examples](examples.md) for sample prompts and expected responses.
 
 ## Architecture
 
-The E-Series MCP server supports streamable HTTP that can handle multiple client connections. The MCP server can talk with multiple storage systems with centralized credential management and unified tool interfaces. All tools operate through registered storage system configurations rather than requiring credentials for each API call, providing enhanced security and simplified multi-system workflows.
+MCP clients connect over Streamable HTTP. The server uses a named poller in `eseries.yaml` for each storage system, so clients supply a `system_name`, not array credentials, when calling a tool.
 
-The server talks to the SANtricity Web Services API embedded in each storage system's controllers (`https://<controller>:8443/devmgr/v2`).
+The server connects to the SANtricity Web Services API embedded in each storage system's controllers (`https://<controller>:8443/devmgr/v2`). [MCP client authentication](mcp-oauth.md) and [storage system authentication](prepare-eseries.md#authentication) are configured separately.
 
 ```mermaid
 graph LR
-    A[MCP Client<br/>GitHub Copilot<br/>Claude Desktop] --> B[E-Series MCP Server]
+    A[MCP Client] --> B[E-Series MCP Server]
     B --> C[E-Series System 1]
     B --> D[E-Series System 2]
     B --> E[EF-Series System 3]
@@ -47,11 +44,11 @@ graph LR
 ## Prerequisites
 
 - NetApp E-Series or EF-Series storage system(s) with SANtricity Web Services enabled on the controllers, and credentials for a user with the required role
-- Docker environment for running the MCP server
+- Docker, Kubernetes with Helm, or the Go toolchain for running the MCP server
 - Network connectivity from MCP server to your storage system controllers on port 8443
 
 ## Next Steps
 
+- [Prepare E-Series Storage Systems](prepare-eseries.md)
 - [Install the MCP Server](install.md)
-- [Configure Environment Variables](install.md#configuration)
 - Try the [Usage Examples](examples.md)

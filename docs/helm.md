@@ -1,12 +1,13 @@
 # Deploy on Kubernetes with Helm
 
-E-Series-MCP includes an official Helm chart in this repository at `charts/eseries-mcp`.
+The E-Series-MCP Helm chart is in this repository at `charts/eseries-mcp`.
 
 ## Prerequisites
 
 - Kubernetes 1.27+
 - Helm 3.12+
 - Network connectivity from the E-Series-MCP pod to your E-Series storage systems
+- An E-Series-MCP image available to the Kubernetes nodes. See [Container Images](install.md#container-images).
 - If using `externalSecret.enabled` (see [Configuration](#configuration)):
   the [External Secrets Operator](https://external-secrets.io) CRDs and a
   `SecretStore`/`ClusterSecretStore` already installed in the cluster. The
@@ -14,25 +15,23 @@ E-Series-MCP includes an official Helm chart in this repository at `charts/eseri
 
 ## Installing
 
-```bash
-helm install my-release oci://ghcr.io/netapp/charts/eseries-mcp --version <chart-version>
-```
-
-See the [package page](https://github.com/orgs/NetApp/packages/container/package/charts%2Feseries-mcp)
-for available versions. Nightly builds are published as `1.0.0-nightly`
-(overwritten on each nightly run); releases are published under the app's own
-version, e.g. `26.4.0`.
-
-Or, from a local clone of this repository:
+From the repository root, set `image.repository` and `image.tag` to an image your nodes can access. This example uses a local image already loaded into the cluster:
 
 ```bash
-helm install my-release ./charts/eseries-mcp
+helm install my-release ./charts/eseries-mcp \
+  --set image.repository=eseries-mcp --set-string image.tag=local --set image.pullPolicy=Never
 ```
 
-This works out of the box with no E-Series storage systems configured yet. The server
-starts but has nothing to poll, and the post-install notes say so. Provide
-`eseriesConfig.data` or `eseriesConfig.existingSecret` via a values file to
-configure real storage systems.
+For registry images, use the registry-qualified repository and an available tag. Set `imagePullSecrets` to the names of Kubernetes Secrets if the registry requires authentication. The source chart defaults to `ghcr.io/netapp/eseries-mcp` with a tag taken from `appVersion` (`nightly` in the source chart), but that default does not guarantee a published image.
+
+The server can start with no storage systems configured. To connect it to real systems, set `eseriesConfig.data`, `eseriesConfig.existingSecret`, or `externalSecret.enabled` as described below.
+
+If your team has published the chart through Jenkins, the OCI destination is `oci://ghcr.io/netapp/charts/eseries-mcp`. Use an available chart version (the publishing job maps `nightly` to `1.0.0-nightly`; for releases it uses the supplied SemVer version). Chart and image publishing are separate options. A published chart does not guarantee that its default image tag has also been published.
+
+```bash
+chart_version=1.0.0-nightly # Replace with an available version.
+helm install my-release oci://ghcr.io/netapp/charts/eseries-mcp --version "$chart_version"
+```
 
 ## Configuration
 
@@ -50,15 +49,14 @@ You can provide it in one of three ways:
      data:
        Pollers:
          array1:
-           addr: 10.0.0.1
+           addr: 192.0.2.11
            collectors: [Eseries]
-           username: admin
-           password: changeme
-           use_insecure_tls: false
+           username: monitor
+           password: "<SANTRICITY_PASSWORD>"
    ```
 
    See [`eseries-example.yaml`](https://github.com/NetApp/eseries-mcp/blob/main/eseries-example.yaml)
-   for the complete schema (`Pollers`, `Defaults`, `McpAuth`, `Tls`).
+   and [Prepare E-Series Storage Systems](prepare-eseries.md) for the configuration schema. Set `extraArgs: [--read-only]` when using a monitor account.
 
 2. Bring your own `Secret`. This is recommended for anything beyond local
    testing. Source it from an external secrets manager through the CSI
@@ -117,10 +115,10 @@ You can provide it in one of three ways:
          eseries.yaml: |
            Pollers:
              array1:
-               addr: {{ .array1_addr }}
+               addr: {{ .array1_addr | quote }}
                collectors: [Eseries]
-               username: {{ .array1_user }}
-               password: {{ .array1_password }}
+               username: {{ .array1_user | quote }}
+               password: {{ .array1_password | quote }}
                use_insecure_tls: false
    ```
 
@@ -132,13 +130,13 @@ You can provide it in one of three ways:
    The chart mounts `eseries.yaml` via `subPath`, so kubelet does not
    propagate an in-place Secret update into the running container. When ESO
    refreshes the Secret on `refreshInterval`, roll the deployment yourself
-   to pick up the change, e.g. `kubectl rollout restart deployment`. This
+   to pick up the change, e.g. `kubectl rollout restart deployment/my-release-eseries-mcp`. This
    also applies to `eseriesConfig.existingSecret`; only `eseriesConfig.data`
    triggers an automatic rollout, via a checksum pod annotation.
 
 If none of these are set, the server still starts with no configured storage systems.
 
-## Exposing the service
+## Exposing the Service
 
 By default the chart only creates a `ClusterIP` `Service`. Three exposure modes
 are available, all disabled by default:
@@ -151,7 +149,9 @@ are available, all disabled by default:
   requires Gateway API 1.5 or newer and is useful when `httpRoute` should
   attach to a shared per-app listener instead of directly to a `Gateway`.
 
-## Multiple replicas
+If you set `Tls` in `eseries.yaml`, mount the certificate and key using `extraVolumes` and `extraVolumeMounts`, and set both `livenessProbe.httpGet.scheme` and `readinessProbe.httpGet.scheme` to `HTTPS`. The chart's `helm test` hook currently checks `/health` over HTTP; for native TLS, check the HTTPS endpoint as shown in [Prepare E-Series Storage Systems](prepare-eseries.md#connect-an-mcp-client-using-the-test-certificate).
+
+## Multiple Replicas
 
 The server keeps per-session MCP state in-process. If you scale
 `replicaCount` above `1`, also add `--stateless` to `extraArgs` and make sure
@@ -159,15 +159,15 @@ your `Service` or `Ingress` does not rely on sticky sessions.
 
 ## Upgrade
 
+Pass the same image and configuration values you used at install, plus any changes. For example, with those values in `values.yaml`:
+
 ```bash
-helm upgrade --install my-release ./charts/eseries-mcp
+helm upgrade --install my-release ./charts/eseries-mcp -f values.yaml
 ```
 
 Or, for a release installed from the OCI chart:
 
-```bash
-helm upgrade --install my-release oci://ghcr.io/netapp/charts/eseries-mcp --version <chart-version>
-```
+Use the OCI URL in place of `./charts/eseries-mcp` and pass `--version` with the published chart version.
 
 ## Uninstall
 
@@ -175,16 +175,23 @@ helm upgrade --install my-release oci://ghcr.io/netapp/charts/eseries-mcp --vers
 helm uninstall my-release
 ```
 
-## k3d smoke test
+## k3d Smoke Test
 
-Use this to verify the chart behavior in a local k3d cluster:
+Use [k3d](https://k3d.io/) and a local `eseries-mcp:local` image built for the cluster nodes' architecture. No storage system is needed for this health check:
 
 ```bash
 k3d cluster create eseries-mcp-smoke
+k3d image import eseries-mcp:local --cluster eseries-mcp-smoke
 helm lint ./charts/eseries-mcp
-helm install eseries-mcp ./charts/eseries-mcp
+helm install eseries-mcp ./charts/eseries-mcp \
+  --set image.repository=eseries-mcp --set-string image.tag=local --set image.pullPolicy=Never
 kubectl rollout status deployment/eseries-mcp --timeout=120s
 kubectl port-forward service/eseries-mcp 8080:8080
+```
+
+In another terminal:
+
+```bash
 curl -i http://127.0.0.1:8080/health
 ```
 

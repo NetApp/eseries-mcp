@@ -1,4 +1,5 @@
 # Change Log
+
 ## [Repository](https://github.com/NetApp/eseries-mcp)
 
 ## Unreleased
@@ -13,4 +14,8 @@ The first version of E-Series-MCP, an MCP server for NetApp E-Series and EF-Seri
 
 - :medal_sports: Supports read-only mode, MCP OAuth, TLS, stateless and JSON-response modes, credentials files, and credentials scripts that return a password or a SANtricity access token, and a Helm chart.
 
-- :closed_book: Documentation is available at https://netapp.github.io/eseries-mcp/latest/ and the full list of tools is available at https://netapp.github.io/eseries-mcp/latest/tools/.
+- :tophat: Deleting a storage pool requires explicit `delete_volumes: true` consent, even for an apparently empty pool. A combined resize and rename waits for the requested capacity to be observed before renaming; an unconfirmed write is not replayed.
+
+- :hammer: Offline tests run without an array. The optional Jenkins smoke job tests the exact archived image on a dedicated array; publishing is separately opt-in.
+
+- :closed_book: See the [installation guide](docs/install.md), [MCP tools](docs/tools.md), and [usage examples](docs/examples.md) in this repository.

@@ -1,127 +1,108 @@
 # Installation
 
-The E-Series MCP Server is distributed as a Docker container image, or you can build it from source.
-
-For Kubernetes deployments, use the official Helm chart documented in [Deploy on Kubernetes with Helm](helm.md).
+Build E-Series-MCP from source as a Docker image or a Go binary. For Kubernetes, use the [Helm chart](helm.md) in this repository.
 
 ## Container Images
 
-E-Series MCP Server is available as pre-built container images:
-
-| Image                              | Description               |
-|------------------------------------|---------------------------|
-| `ghcr.io/netapp/eseries-mcp:latest`  | Stable release version    |
-| `ghcr.io/netapp/eseries-mcp:nightly` | Latest development builds |
-
-## MCP Client Integration
-
-To integrate the E-Series MCP server with your MCP client (e.g., GitHub Copilot, Claude Desktop), configure your `mcp.json` file to connect to the MCP server.
-
-Start the E-Series MCP server:
-
-```bash
-docker run -d \
-  --name eseries-mcp-server \
-  -p 8083:8083 \
-  -v /path/to/your/eseries.yaml:/opt/mcp/eseries.yaml \
-  ghcr.io/netapp/eseries-mcp:latest \
-  start --port 8083 --host 0.0.0.0
-```
-
-If you only want to bind to localhost, omit the `--host` option.
-
-See [Configuration File](#configuration-file) below for details on preparing `eseries.yaml`.
-
-Then configure your mcp.json:
-
-```json
-{
-  "servers": {
-    "eseries-mcp": {
-      "type": "http",
-      "url": "http://your-server-ip:8083"
-    }
-  }
-}
-```
+The commands below use the locally built image `eseries-mcp:local`. The optional Jenkins publish job targets `ghcr.io/netapp/eseries-mcp:<version>`. It does not publish by default, so do not assume any tag is available. If your team has published an image, sign in to its registry if required and substitute the exact tag in the Docker commands.
 
 ## Building from Source
 
 ### Prerequisites
 
-- Go(check `.go.env` in the repository root for the exact required version)
-- Git
-- [Just](https://just.systems/)
-- Docker (optional, for building Docker images)
+- Access to the [source repository](https://github.com/NetApp/eseries-mcp) and Git
+- Go (see `.go.env` in the repository root for the pinned version)
+- Docker for container builds; [Just](https://just.systems/) if you use the build recipe
 
 ### Clone the Repository
-
-First, clone the eseries-mcp repository:
 
 ```bash
 git clone https://github.com/NetApp/eseries-mcp.git
 cd eseries-mcp
 ```
 
-### Build Docker Image
+Authenticate to GitHub first if the repository is private.
 
-Build your own Docker image from source:
+### Build a Docker Image
 
-```bash
-# Build the Docker image using make (creates eseries-mcp:latest by default)
-just docker-build
-
-# Or specify a custom tag
-just docker-build DOCKER_TAG=eseries-mcp:local
-```
-
-Alternatively, build directly with Docker:
+The `just docker-build` recipe builds a `linux/amd64` image and defaults to `eseries-mcp:latest`. To use the tag shown in this guide:
 
 ```bash
-# From the eseries-mcp repository root
-docker build -f Dockerfile -t eseries-mcp:local .
+just DOCKER_TAG=eseries-mcp:local docker-build
 ```
 
-### Running the Built Docker Image
+Alternatively, build for Docker's default platform directly from the repository root:
 
-After building, use your local image in your MCP client configuration. See [MCP Client Integration](#mcp-client-integration) above for configuration examples - just replace `ghcr.io/netapp/eseries-mcp:latest` with your local image tag (e.g., `eseries-mcp:local`).
+```bash
+. ./.go.env
+docker build --build-arg "GO_VERSION=$GO_VERSION" -t eseries-mcp:local .
+```
+
+### Build a Go Binary
+
+```bash
+go build -o eseries-mcp .
+```
+
+Run the binary from the repository root so it can find `conf/eseries_api_catalog.json`.
 
 ## Configuration File
 
-The server requires a YAML config file that defines which E-Series storage systems to connect to. It uses the [Harvest](https://github.com/NetApp/harvest) configuration format, so an existing `harvest.yml` can be used as is: only pollers with an E-Series collector (`Eseries`, `EseriesPerf` or `EseriesMel`) are used.
-By default, it looks for `eseries.yaml` in its working directory (`/opt/mcp` inside the container).
+The server reads `eseries.yaml` from its working directory by default (`/opt/mcp` in the container). You can select a different path with `--config` or `ESERIES_MCP_CONFIG`.
 
-Create your config file based on the [eseries-example.yaml](https://github.com/NetApp/eseries-mcp/blob/main/eseries-example.yaml) template:
+Use [eseries-example.yaml](https://github.com/NetApp/eseries-mcp/blob/main/eseries-example.yaml) as a template, or save the example below as `eseries.yaml` and replace the example address and credentials. You can also use an existing [Harvest](https://github.com/NetApp/harvest) config: pollers are eligible only if they have `addr` and an E-Series collector (`Eseries`, `EseriesPerf`, or `EseriesMel`) after applying `Defaults`.
 
 ```yaml
 Pollers:
   array1:
-    addr: 10.0.0.1 # a controller's management address; port 8443 is used unless addr has a port
+    addr: 192.0.2.11 # Replace with the controller's management address; default port is 8443.
     collectors: [Eseries]
-    username: admin
-    password: password
-    use_insecure_tls: true
+    username: monitor
+    password: "<SANTRICITY_PASSWORD>"
 ```
 
-Instead of a password in the config file, a poller can use a `credentials_file`, or a `credentials_script` that returns a password or a SANtricity access token (SANtricity OS 11.74 and later), which is sent as a bearer token. See [Authentication](prepare-eseries.md#authentication) and [Access tokens](prepare-eseries.md#access-tokens).
+See [Prepare E-Series Storage Systems](prepare-eseries.md) for role selection and TLS. Instead of storing a password in `eseries.yaml`, use a [credentials file](prepare-eseries.md#credentials-file) or a [credentials script](prepare-eseries.md#credentials-script). The script can return a password or a [SANtricity access token](prepare-eseries.md#access-tokens) (SANtricity OS 11.74 and later).
 
-Mount it into the container using `-v`:
+## MCP Client Integration
+
+Start the server with the config mounted read-only and the published port bound to your local machine:
 
 ```bash
 docker run -d \
   --name eseries-mcp-server \
-  -p 8083:8083 \
-  -v /path/to/your/eseries.yaml:/opt/mcp/eseries.yaml \
-  ghcr.io/netapp/eseries-mcp:latest \
-  start --port 8083 --host 0.0.0.0
+  -p 127.0.0.1:8083:8083 \
+  --mount "type=bind,source=$PWD/eseries.yaml,target=/opt/mcp/eseries.yaml,readonly" \
+  eseries-mcp:local \
+  start --port 8083 --host 0.0.0.0 --read-only
 ```
+
+`--host 0.0.0.0` makes the server reachable through Docker's published port; `127.0.0.1` in `-p` limits access on the host. If you're running the binary directly, omit `--host` to use its `localhost` default:
+
+```bash
+./eseries-mcp start --port 8083 --read-only
+```
+
+For GitHub Copilot in VS Code, put this Streamable HTTP endpoint in `.vscode/mcp.json`. With other MCP clients, use the same endpoint in the client's own configuration format.
+
+```json
+{
+  "servers": {
+    "eseries-mcp": {
+      "type": "http",
+      "url": "http://127.0.0.1:8083/"
+    }
+  }
+}
+```
+
+For write tools, omit `--read-only` and configure a SANtricity user with the required permissions. Before exposing the server to other machines, configure [MCP OAuth](mcp-oauth.md) and [HTTPS](prepare-eseries.md#serving-over-https-tls).
 
 ## Logs
 
 To view the MCP server logs:
 
 ```bash
-docker logs <container-id>
+docker logs eseries-mcp-server
 ```
 
 ## Configuration
@@ -129,24 +110,26 @@ docker logs <container-id>
 For complete configuration options and environment variables, run:
 
 ```bash
-docker run --rm ghcr.io/netapp/eseries-mcp:latest start --help
+docker run --rm eseries-mcp:local start --help
 ```
 
-This displays all available environment variables with descriptions, authentication options, and advanced settings.
+| Flag | Environment Variable | Description |
+|------|----------------------|-------------|
+| `--config` | `ESERIES_MCP_CONFIG` | Path to the config file. Defaults to `eseries.yaml` in the working directory. |
+| `--host` | — | Listening address. Defaults to `localhost`. |
+| `--port` | `ESERIES_MCP_PORT` | Listening port. Defaults to `8080`; this guide uses `8083`. |
+| — | `LOG_LEVEL` | Set to `debug`, `info` (the default), `warn`, or `error`. |
+| `--read-only` | — | Register only read-only tools. |
+| `--stateless` | — | Disable `Mcp-Session-Id` header validation. Use behind proxies or gateways that do not preserve session headers. |
+| `--json-response` | — | Use `application/json` instead of `text/event-stream` for POST responses. Use behind gateways that cannot relay SSE. |
+| `--inspect-traffic` | — | Log MCP request and response bodies for debugging. These bodies can contain storage data. |
 
-Some commonly used flags:
-
-| Flag                | Description                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-|---------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `--read-only`       | Disable all mutating operations. Only read-only tools are registered.                                                                                                                                                                                                                                                                                                                                                                               |
-| `--stateless`       | Disable mcp-session-id header validation. Required when deploying behind proxies or gateways that do not preserve session headers, e.g. on-premises data gateways.                                                                                                                                                                                                                                                                                  |
-| `--json-response`   | Respond with application/json instead of text/event-stream. Required when deploying behind proxies or gateways that do not relay SSE/chunked responses, e.g. on-premises data gateways.                                                                                                                                                                                                                                                             |
-| `--inspect-traffic` | Log all MCP HTTP request and response bodies for debugging.                                                                                                                                                                                                                                                                                                                                                                                         |
+Use the config file for authentication; see [MCP OAuth](mcp-oauth.md) and [storage system authentication](prepare-eseries.md#authentication).
 
 ## Checking the Version
 
 ```bash
-docker run --rm ghcr.io/netapp/eseries-mcp:latest --version
+docker run --rm eseries-mcp:local --version
 ```
 
 Or if the container is already running:
@@ -157,5 +140,5 @@ docker logs eseries-mcp-server 2>&1 | grep "eseries-mcp version"
 
 ## Next Steps
 
-- Explore [Prepare E-Series](prepare-eseries.md)
+- Explore [Prepare E-Series Storage Systems](prepare-eseries.md)
 - Explore [Usage Examples](examples.md)

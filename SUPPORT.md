@@ -1,36 +1,22 @@
 # E-Series-MCP Support and Getting Help
 
-E-Series-MCP is an open-source project developed and published by NetApp. E-Series-MCP is not an officially supported NetApp product. NetApp maintains and updates E-Series-MCP with bug fixes, security updates, and feature development. For assistance, refer to [Getting Help](#getting-help)
+E-Series-MCP is a NetApp project licensed under the [Apache License 2.0](LICENSE). It is not an officially supported NetApp product. For help with the project, see [Getting Help](#getting-help).
 
-This document describes E-Series-MCP's release and support lifecycle as well as places you can get help.
+## Releases and Compatibility
 
-## E-Series-MCP's Release and Support Lifecycle
+See the [changelog](CHANGELOG.md) for release and compatibility notes. Storage system capabilities depend on the SANtricity OS version and configuration. See [Prepare E-Series Storage Systems](docs/prepare-eseries.md) for access requirements and [MCP Tools](docs/tools.md) for current tool behavior.
 
-E-Series-MCP's current release schedule is quarterly in January, April, July, and October, but it may change at our discretion. 
+## Getting Help
 
-Each release of E-Series-MCP supports the most recently released version of SANtricity OS. We try our best to also support earlier versions of SANtricity OS. When that's not possible, breaking changes will be outlined in the changelog.
+Use [GitHub Issues](https://github.com/NetApp/eseries-mcp/issues) for bugs and feature requests if you have repository access. Use [GitHub Discussions](https://github.com/NetApp/eseries-mcp/discussions) or NetApp Discord for questions.
 
-E-Series-MCP is constantly being improved with new features and bug fixes. Customers are encouraged to upgrade frequently to take advantage of these improvements.
+When reporting a problem, include the E-Series-MCP version or commit, the array model and SANtricity OS version, and the affected tool or deployment method. Remove credentials, tokens, and private addresses from logs and config snippets.
 
-`We intend to support each E-Series-MCP release for 12 months.`
+### Discord
 
-For example, when `YY.MM` (ex: 26.02) is released, we intend to support it until `YY+1.MM` (ex: 27.02) is released. At the same time, `YY-1.MM` (ex: 25.02) and associated minor releases (ex: 25.02.1) move to limited or no support.
-
-If you are running a version of E-Series-MCP that’s more than 12 months old, you must upgrade to a newer version to receive support from NetApp. We always recommend running the latest version.
-
-We use GitHub for tracking [bugs and feature requests](https://github.com/NetApp/eseries-mcp/issues).
-
-# Getting Help
-
-The fastest way to ask a question or discuss E-Series-MCP related topics is via NetApp's Discord server or 
-[GitHub discussions](https://github.com/NetApp/eseries-mcp/discussions).
-
-## Discord
-
-1. [Join and review the community guidelines](https://discord.gg/NetApp)
-2. After you've joined the server, ask your question in the E-Series channel.
+[Join NetApp Discord and review the community guidelines](https://discord.gg/NetApp) before asking a question.
 
 ## Documentation
 
-* [E-Series-MCP Documentation](https://netapp.github.io/eseries-mcp/nightly/)
-* [Contributing](CONTRIBUTING.md)
+- [E-Series-MCP Overview](docs/index.md)
+- [Contributing](CONTRIBUTING.md)

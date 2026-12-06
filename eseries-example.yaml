@@ -1,7 +1,10 @@
-# See https://netapp.github.io/eseries-mcp/nightly/
-McpAuth:
-  issuer: https://dev-auth-mcptest.us.auth0.com
-  audience: http://localhost:8080
+# Copy this file to eseries.yaml and replace the example pollers and credentials.
+# See docs/prepare-eseries.md for array access and docs/mcp-oauth.md for MCP OAuth.
+
+# Optional inbound OAuth for the MCP server. Replace both values before enabling.
+# McpAuth:
+#   issuer: https://idp.example.com/realms/storage
+#   audience: https://mcp.example.com
 
 # Tls:
 #   cert_file: localhost.pem
@@ -15,15 +18,13 @@ Defaults:
     - EseriesPerf
 
 Pollers:
-  ef600:
+  array1:
     addr: 192.0.2.11 # port 8443 is used when addr has no port
     username: monitor
-    use_insecure_tls: true
     credentials_script:
       path: /path/to/credentials_script
       schedule: always
-  e4000:
+  array2:
     addr: 192.0.2.41:8443
-    username: admin
-    use_insecure_tls: true
-    password: password
+    username: monitor
+    password: "<SANTRICITY_PASSWORD>"

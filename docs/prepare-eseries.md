@@ -1,10 +1,10 @@
-## Prepare E-Series storage systems for E-Series-MCP
+# Prepare E-Series Storage Systems
 
-E-Series-MCP connects to the SANtricity Web Services API that is embedded in each E-Series and EF-Series controller (`https://<controller>:8443/devmgr/v2`). It requires login credentials for a local or directory (LDAP) user of the storage system.
+E-Series-MCP connects to the SANtricity Web Services API embedded in each E-Series and EF-Series controller (`https://<controller>:8443/devmgr/v2`). Use a local or directory (LDAP) user's credentials, or a [SANtricity access token](#access-tokens).
 
-## User Permission Requirements for the E-Series Storage System
+## User Permission Requirements
 
-SANtricity uses role-based access control. The role of the user E-Series-MCP logs in with decides which tools work:
+The SANtricity role associated with the credentials determines which operations the server can perform:
 
 | SANtricity role   | Built-in local user | What works                                                                                       |
 |-------------------|---------------------|--------------------------------------------------------------------------------------------------|
@@ -14,15 +14,16 @@ SANtricity uses role-based access control. The role of the user E-Series-MCP log
 
 1. In SANtricity System Manager, open **Settings > Access Management**.
 2. On the **Local User Roles** tab, set a password for the `monitor` or `storage` user, or on the **Directory Services** tab map an LDAP group to the role you need.
-3. Verify the credentials with a read-only request:
+3. If the array accepts username and password authentication, verify the credentials with a read-only request. Set `controller` to its management address and replace `storage` with the account you configured. `curl` prompts for the password.
 
-```bash
-curl -k -u storage:<password> https://<controller>:8443/devmgr/v2/storage-systems
-```
+   ```bash
+   controller=192.0.2.11
+   curl --fail --user storage "https://${controller}:8443/devmgr/v2/storage-systems"
+   ```
 
-The response lists exactly one storage system. If it lists several, `addr` points at a Web Services Proxy instead of a controller; E-Series-MCP needs the controller's embedded API.
+   The response should list exactly one storage system. Use the controller's embedded API, not a Web Services Proxy; the server rejects a response that lists multiple systems. If the controller uses a private CA, trust that CA or add `--cacert /path/to/array-ca.pem` to the check.
 
-## eseries.yaml configuration
+## Configuration File
 
 The E-Series-MCP server uses a configuration file to store storage system connection details.
 
@@ -30,9 +31,7 @@ The E-Series-MCP server uses a configuration file to store storage system connec
 
     The poller names you specify in the `eseries.yaml` file will be used as identifiers for those storage systems in the MCP API (the `system_name` tool argument), so choose them wisely.
 
-Below is an example `eseries.yaml` configuration file for two storage systems, `ef600` and `e4000`.
-If you use Harvest, this file shares the same format as the `harvest.yml`, so you can use your `harvest.yml` with E-Series-MCP.
-Only pollers with an E-Series collector (`Eseries`, `EseriesPerf` or `EseriesMel`) are used; pollers without one, including pollers with no collectors, are skipped.
+The following `eseries.yaml` defines two storage systems. You can also use an existing Harvest config. The server applies `Defaults` first, then skips pollers without `addr` or without an E-Series collector (`Eseries`, `EseriesPerf`, or `EseriesMel`; names are case-sensitive).
 
 ```yaml
 Defaults:
@@ -41,50 +40,42 @@ Defaults:
     - EseriesPerf
 
 Pollers:
-  ef600:
+  array1:
     addr: 192.0.2.11
-    use_insecure_tls: true
     username: storage
     credentials_script:
       path: /path/to/credentials_script
       schedule: always
-  e4000:
+  array2:
     addr: 192.0.2.41
-    use_insecure_tls: true
-    username: storage
-    password: password
+    username: monitor
+    password: "<SANTRICITY_PASSWORD>"
 ```
 
 Below is a table describing the configuration options:
 
-| Option               | Type              | Description                                                                                                                                                                                                     | Default |
-|----------------------|-------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|
-| poller-name          | required          | The name of the storage system. Used as `system_name` in tool calls.                                                                                                                                                                | -       |
-| `addr`               | required          | The IPv4, IPv6 or FQDN of one of the storage system's controllers, with an optional port. Port 8443 is used when no port is given.                                                                                                                                                                    | -       |
-| `username`           |                   | The username for authentication.                                                                                                                                                                                | -       |
-| `password`           |                   | The password for authentication. Not recommended for production use. Use `credentials_script` or `credentials_file` instead. See [authentication](#authentication) for details                                  | -       |
-| `use_insecure_tls`   | optional, bool    | Set to `true` to allow insecure TLS connections (e.g., self-signed certificates). Not recommended for production use. When set in the `Defaults` section, an individual poller may override it back to `false`. | false   |
-| `credentials_file`   | optional, string  | Path to a yaml file that contains storage system credentials. The file should have the same shape as eseries.yaml. Path can be relative to eseries.yaml or absolute.                                                       |         |
-| `credentials_script` | optional, section | Section that defines how E-Series-MCP should fetch credentials via external script. See [here](#credentials-script) for details. 	                                                                                 |         |
- 
-# Serving over HTTPS (TLS)
+| Option | Type | Description | Default |
+|--------|------|-------------|---------|
+| Poller name | required | Key under `Pollers`; used as `system_name` in tool calls. | — |
+| `addr` | required, string | Controller management address (IPv4, IPv6, or FQDN). Append `:port` to override port `8443`; use `[IPv6]:port` for IPv6 with a port. | — |
+| `collectors` | required, list | Include at least one E-Series collector. May be inherited from `Defaults`. | — |
+| `username` | string | Username for Basic authentication or a default for a file or script. | — |
+| `password` | string | Password for Basic authentication. For production, prefer a `credentials_script` or `credentials_file`. | — |
+| `use_insecure_tls` | optional, boolean | Skip controller certificate verification. Use only for testing. A poller can override a `true` value in `Defaults` with `false`. | `false` |
+| `credentials_file` | optional, string | Absolute path, or a path relative to the server's working directory. See [Credentials File](#credentials-file). | — |
+| `credentials_script` | optional, section | Settings for an external [credentials script](#credentials-script). | — |
 
-By default, the E-Series-MCP server exposes its streamable-HTTP transport over plain `http://`. To serve over `https://` instead, add a top-level `Tls` block (capital “T”, consistent with `Pollers` and `Defaults`) to your `eseries.yaml` that points to a PEM-encoded certificate and its matching private key:
+## Serving over HTTPS (TLS)
+
+The MCP server uses HTTP by default. To serve Streamable HTTP over TLS, add a top-level `Tls` block (capital `T`) to `eseries.yaml` with a PEM-encoded certificate and its matching key:
 
 ```yaml
 Tls:
   cert_file: /path/to/server-cert.pem
   key_file: /path/to/server-key.pem
-
-Pollers:
-  sar:
-    addr: 192.0.2.11
-    use_insecure_tls: true
-    username: admin
-    password: password
 ```
 
-When the `Tls` block is present, the server starts with TLS enabled and advertises its endpoint as `https://<host>:<port>`. When it is omitted, the server serves over `http://`.
+With this block configured, the MCP endpoint and `/health` use HTTPS (TLS 1.3 or later). If you're running in a container, make both files available at the configured paths inside it.
 
 | Option      | Type                | Description                                                                                                                                        | Default |
 |-------------|---------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|---------|
@@ -101,75 +92,56 @@ When the `Tls` block is present, the server starts with TLS enabled and advertis
     If you set the `Tls` block, you must provide **both** `cert_file` and `key_file`. Supplying only one (or leaving either blank) causes the server to fail at startup with a configuration error.
 
 
-# Example: Creating a Self-Signed Certificate
+### Example: Creating a Local Test Certificate
 
-For testing purposes, here's how to create a self-signed certificate (E-Series-MCP does not currently generate certificates for you):
+For local testing, use [mkcert](https://github.com/FiloSottile/mkcert) to create a certificate signed by a locally trusted CA. The server does not generate certificates.
 
-1. Generate a Self-Signed Certificate by mkcert. More details about mkcert are available [here](https://github.com/FiloSottile/mkcert).
-```
-   # Setup the local CA
-   mkcert -install
-   # Generate trusted certificates for localhost
-   mkcert localhost 127.0.0.1 ::1
-
-   Created a new certificate valid for the following names:
-   - "localhost"
-   - "127.0.0.1"
-   - "::1"
-```
-This will output pre-trusted localhost.pem and localhost-key.pem files in your current folder.
-
-# Connect an MCP Client with a Self-Signed Certificate
-
-You can validate the running MCP server with a trusted certificate using curl:
-
-```
-    curl --cacert localhost.pem https://localhost:8080
+```bash
+mkcert -install
+mkcert -cert-file localhost.pem -key-file localhost-key.pem localhost 127.0.0.1 ::1
 ```
 
-You can connect your VS Code MCP client to the running MCP server by passing the root CA certificate via the `NODE_EXTRA_CA_CERTS` environment variable.
+Set `Tls.cert_file` and `Tls.key_file` to `localhost.pem` and `localhost-key.pem`.
 
+### Connect an MCP Client Using the Test Certificate
+
+If the MCP server is listening on port `8083` as in [Installation](install.md), check its HTTPS listener:
+
+```bash
+curl --fail --cacert "$(mkcert -CAROOT)/rootCA.pem" https://localhost:8083/health
 ```
-    NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem" code .
+
+For VS Code, change the MCP server URL to `https://localhost:8083/`. If VS Code is not already running and needs the local CA to trust the server, launch it with:
+
+```bash
+NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem" code .
 ```
 
+## Authentication
 
-# Authentication
+These settings authenticate outbound requests to SANtricity. To authenticate inbound requests from MCP clients, see [MCP OAuth](mcp-oauth.md).
 
-The E-Series-MCP server supports multiple methods for managing authentication credentials with a priority-based system. 
-This allows you to choose the best approach for your security requirements.
+The server uses the first configured source in this order. If a configured source fails, it does not fall back to the next one.
 
-## Authentication Priority Order
+1. **Credentials Script** (`credentials_script.path`)
+2. **Credentials File** (`credentials_file`)
+3. **Static Credentials** (`username` and `password`)
 
-When multiple authentication methods are configured for a storage system, the E-Series-MCP server will resolve them in the following priority order:
+### Static Credentials
 
-1. **Credentials Script**: If a credentials script is defined, the server will execute the script to retrieve credentials.
-2. **Credentials File**: If a credentials file is specified, the server will read credentials from the file.
-3. **Static Credentials**: Otherwise, the `username` and `password` defined directly in the `eseries.yaml` file are used.
+Set `username` and `password` on the poller for Basic authentication. Avoid keeping passwords in `eseries.yaml` for production use.
 
-If no authentication method is configured, the server will not be able to connect to the storage system and will log an error.
- 
-## Static Credentials 
+### Credentials File
 
-Store the `username` and `password` directly in the `eseries.yaml` file. 
-Storing the password in your `eseries.yaml` is not recommended for production use due to security risks.
-
-## Credentials File
-
-The `credentials_file` feature allows you to store credentials in a separate YAML file, keeping sensitive information out of your main configuration.
-
-At runtime, the `credentials_file` will be read and the included credentials will be used to authenticate with the matching storage system(s).
-
-The format of the `credentials_file` is similar to `eseries.yaml` and can contain credentials for multiple storage systems. 
-
-Example:
+`credentials_file` keeps the credentials in a separate YAML file. The server reads the credentials for the matching `Pollers` key. If the file omits `username`, the server uses the one in `eseries.yaml`.
 
 Snippet from `eseries.yaml`:
 
 ```yaml
 Pollers:
   array1:
-    addr: sar
+    addr: 192.0.2.11
+    collectors: [Eseries]
     credentials_file: secrets/array1.yml
 ```
 
@@ -178,20 +150,18 @@ Example `secrets/array1.yml`:
 ```yaml
 Pollers:
   array1:
-    username: admin
-    password: admin-password
+    username: storage
+    password: "<SANTRICITY_PASSWORD>"
 ```
 
-Set restrictive permissions on the credentials file (e.g., `chmod 600 secrets/array1.yml`)
+Set restrictive permissions on the credentials file, for example `chmod 600 secrets/array1.yml`. Relative paths are resolved from the server's working directory, not from the location of `eseries.yaml`.
 
-## Credentials Script
+### Credentials Script
 
 The `credentials_script` feature allows you to fetch authentication credentials dynamically via an external script.
 This can be configured in the `Pollers` section of your `eseries.yaml` file, as shown in the example below.
 
-At runtime, E-Series-MCP will invoke the script specified in the `credentials_script` `path` section. 
-E-Series-MCP will call the script with one or two arguments depending on how your poller is configured
-in the `eseries.yaml` file. The script will be called like this: `./script $addr` or `./script $addr $username`.
+The server invokes `credentials_script.path` with the arguments `addr` and, if configured, `username`. The first argument is passed as written in the config, including any port.
 
 - The first argument `$addr` is the address of the storage system taken from the `addr` field under the `Pollers` section of your `eseries.yaml` file.
 - The second argument `$username` is the username for the storage system taken from the `username` field under the `Pollers` section of your `eseries.yaml` file.
@@ -199,108 +169,87 @@ in the `eseries.yaml` file. The script will be called like this: `./script $addr
 
 The script should return the credentials to E-Series-MCP by writing the response to the script's standard output (stdout) as YAML.
 
-### YAML format
+#### Script Output
 
-If the script outputs a YAML object with `username` and `password` keys, E-Series-MCP will use both the `username` and `password` from the output. 
-For example, if the script writes the following, E-Series-MCP will use `myuser` and `mypassword` for the storage system's credentials.
+For Basic authentication, write a YAML object with `password` and, optionally, `username`. If `username` is not returned, the server uses the poller's `username`. Quote values with special meaning in YAML.
 
-   ```yaml
-   username: myuser
-   password: mypassword
-   ```
-If only the `password` is provided, E-Series-MCP will use the `username` from the `eseries.yaml` file, if available. 
-If your username or password contains spaces, `#`, or other characters with special meaning in YAML, make sure you quote the value like so:
-`password: "my password with spaces"`
+```yaml
+username: storage
+password: "<SANTRICITY_PASSWORD>"
+```
 
-If the script outputs a YAML object containing an `authToken`, E-Series-MCP will use this `authToken` when communicating with the storage system.
-E-Series-MCP will include the `authToken` in the HTTP request's authorization header using the Bearer authentication scheme.
-On E-Series, the `authToken` is a SANtricity access token; see [Access tokens](#access-tokens).
+To send `Authorization: Bearer <token>` to the SANtricity controller, return a SANtricity access token as `authToken`. This takes precedence over `username` and `password` in the script output.
 
-   ```yaml
-   authToken: eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJEcEVkRmgyODlaTXpYR25OekFvaWhTZ0FaUnBtVlVZSDJ3R3dXb0VIWVE0In0.eyJleHAiOjE3MjE4Mj
-   ```
-When using `authToken`, the `username` and `password` fields are ignored if they are present in the script's output.
+```yaml
+authToken: "<SANTRICITY_ACCESS_TOKEN>"
+```
 
-If the script doesn't finish within the specified `timeout`, E-Series-MCP will terminate the script and any spawned processes.
+| Option | Type | Description | Default |
+|--------|------|-------------|---------|
+| `path` | required, string | Absolute path or a path relative to the server's working directory. Use `./` for a script in that directory. | — |
+| `schedule` | Go duration or `always` | A positive duration caches the output in memory per poller. `always` runs the script for every request; an invalid duration falls back to `24h`. | `always` |
+| `timeout` | Go duration | Time limit for the script; the server cancels the command when the limit expires. | `10s` |
 
-Credential scripts are defined under the `credentials_script` section within `Pollers` in your `eseries.yaml`.
-Below are the options for the `credentials_script` section:
-
-| parameter | type                    | description                                                                                                                                                                  | default |
-|-----------|-------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|
-| path      | string                  | Absolute path to the script that takes two arguments: `addr` and `username`, in that order.                                                                                  |         |
-| schedule  | go duration or `always` | Schedule for calling the authentication script. If set to `always`, the script is called for every request to the storage system; otherwise, the script's previous output is reused until the schedule elapses. The output is kept in memory per storage system and never written to disk. | 24h     |
-| timeout   | go duration             | Maximum time E-Series-MCP will wait for the script to finish before terminating it and its descendants.                                                                         | 10s     |
-
-### Example
-
-Here is an example of how to configure the `credentials_script` in the `eseries.yaml` file:
+#### Example
 
 ```yaml
 Pollers:
   array1:
-    addr: 10.1.1.1
-    username: admin # Optional: if not provided, the script must return the username
+    addr: 192.0.2.11
+    collectors: [Eseries]
+    username: storage
     credentials_script:
       path: ./get_credentials
       schedule: 3h
       timeout: 10s
 ```
 
-In this example, the `get_credentials` script should be located in the same directory as the `eseries.yaml` file and should be executable.
-It should output the credentials in a YAML format. Here are two example scripts:
+Place the executable `get_credentials` script in the server's working directory. For example, it could print credentials YAML stored in a file mounted outside the source checkout:
 
-`get_credentials` that outputs username and password in YAML format:
 ```bash
-#!/bin/bash
-cat << EOF
-username: myuser
-password: mypassword
-EOF
+#!/busybox/sh
+exec /busybox/busybox cat /secure/array1-credentials.yaml
 ```
 
-`get_credentials` that outputs authToken in YAML format:
-```bash
-#!/bin/bash
-# The access token was created in SANtricity System Manager and saved to a file only
-# the user that runs E-Series-MCP can read.
-cat << EOF
-authToken: $(cat /secure/array1.token)
-EOF
-```
+This example uses the container's BusyBox shell. For a native install, use `#!/bin/sh` and `exec cat /secure/array1-credentials.yaml`.
 
-## Access tokens
+### Access Tokens
 
 SANtricity OS 11.74 and later can authenticate REST API requests with an access token instead of a username and password. An access token belongs to a local or directory (LDAP) user, has that user's permissions, and expires after a set duration. On storage systems with SAML enabled, the REST API does not accept usernames and passwords, so an access token is the only way E-Series-MCP can log in.
 
-E-Series-MCP uses access tokens through a [credentials script](#credentials-script) that prints `authToken: <token>`. E-Series-MCP sends it as `Authorization: Bearer <token>`, keeps it in memory, and shares one in-flight refresh per poller when a configured cache duration elapses. A 401 invalidates the credentials used for that request, so the next request can ask the script for new credentials. The failed request is never replayed automatically. E-Series-MCP never creates, persists, or revokes access tokens itself.
+E-Series-MCP uses access tokens through a [credentials script](#credentials-script) that prints `authToken: <token>`. The server sends it to the controller as `Authorization: Bearer <token>`. With a positive cache duration, script output is cached in memory and concurrent requests share one refresh per poller. A `401` invalidates the cached credentials used by that request, so the next request can ask the script for new credentials. The failed request is never replayed automatically. E-Series-MCP does not create, persist, or revoke access tokens itself.
 
 To use access tokens:
 
-1. Check that the storage system accepts access tokens. This read-only request returns a `maxDuration` greater than 0 when they are enabled:
+1. Check in System Manager whether access tokens are enabled. If Basic authentication is available, this read-only request also returns a `maxDuration` greater than 0 when they are enabled:
 
     ```bash
-    curl -k -u monitor:<password> https://<controller>:8443/devmgr/v2/access-token/settings
+    controller=192.0.2.11
+    curl --fail --user monitor "https://${controller}:8443/devmgr/v2/access-token/settings"
     ```
 
 2. If `maxDuration` is 0, an administrator enables access tokens in SANtricity System Manager: **Settings > Access Management > Access Tokens > View/Edit Access Token Settings**, and selects **Enable access tokens**.
 3. Log in to System Manager as the user E-Series-MCP should act as, select **Create Access Token**, choose how long it is valid, and copy or download the token. System Manager shows it only once.
 4. Make the token available to the credentials script, e.g. in a file only the E-Series-MCP user can read, and set `schedule` shorter than the time until you replace the token, so a replaced token is picked up.
 
-A script can also create a token itself with `POST /devmgr/v2/access-token` and a body of `{"duration": <seconds>}`. That request must authenticate with a username and password; a request authenticated with an access token cannot create another one. The storage system may shorten the duration to its `maxDuration`. Set `schedule` shorter than the duration:
+A script can also create a token itself with `POST /devmgr/v2/access-token` and a body of `{"duration": <seconds>}`. That request must authenticate with a username and password; a request authenticated with an access token cannot create another one. The storage system may shorten the duration to its `maxDuration`. Set `schedule` shorter than the effective duration. This example requires Bash, `curl`, and `jq`; run it where those tools and the controller's trusted CA are available.
 
 ```bash
 #!/bin/bash
-# $1 is addr (without a port) and $2 is username. Creates a token that is valid for one hour.
-token=$(curl -sk -u "$2:$(cat /secure/array1.password)" -H 'Content-Type: application/json' \
-  -d '{"duration": 3600}' "https://$1:8443/devmgr/v2/access-token" | jq -r .accessToken)
-echo "authToken: $token"
+set -euo pipefail
+# This example expects an IPv4 address or hostname in addr, with no port.
+token=$(curl --fail --silent --show-error --user "$2:$(cat /secure/array1.password)" \
+  --header 'Content-Type: application/json' \
+  --data '{"duration": 3600}' "https://$1:8443/devmgr/v2/access-token" |
+  jq -er '.accessToken | strings | select(length > 0)')
+printf 'authToken: %s\n' "$token"
 ```
 
 ```yaml
 Pollers:
   array1:
     addr: 192.0.2.11
+    collectors: [Eseries]
     username: storage
     credentials_script:
       path: ./create_token
@@ -309,20 +258,15 @@ Pollers:
 
 Limitations:
 
-* Access tokens require SANtricity OS 11.74 or later. Older storage systems accept only usernames and passwords.
-* The embedded Web Services API has no OAuth 2.0 or OpenID Connect token endpoint, so tokens from an external identity provider are not accepted; only SANtricity access tokens are.
-* A token cannot be refreshed. When it expires, requests fail with HTTP 401 until the script returns a new token, so keep `schedule` shorter than the token's lifetime.
-* Turning off **Enable access tokens** stops all tokens from working, and **Revoke All Access Tokens** invalidates every token on the storage system. Individual tokens cannot be revoked.
+- Access tokens require SANtricity OS 11.74 or later. Older storage systems accept only usernames and passwords.
+- The embedded Web Services API accepts SANtricity access tokens, not tokens from an external OAuth or OpenID Connect provider.
+- A token cannot be refreshed. When it expires, requests fail with HTTP 401 until the script returns a new token, so keep `schedule` shorter than the token's lifetime.
+- Turning off **Enable access tokens** stops all tokens from working, and **Revoke All Access Tokens** invalidates every token on the storage system. Individual tokens cannot be revoked.
 
 The automated contract tests cover Basic and Bearer headers, concurrent script refresh, and the next request after a 401 against mock controllers. They do not establish which firmware or array configurations are supported on hardware.
 
-### Troubleshooting
+### Troubleshooting Credential Scripts
 
-* Make sure your script is executable
-* When running E-Series-MCP from a container, ensure that you have mounted the credential script so that it is available inside the container and that you have updated the path in the `eseries.yaml` file to reflect the path inside the container.
-* If running E-Series-MCP from a container, ensure that your [shebang](https://en.wikipedia.org/wiki/Shebang_(Unix)) references an interpreter that exists inside the container. E-Series-MCP containers are built from [Distroless](https://github.com/GoogleContainerTools/distroless) images, so you may need to use `#!/busybox/sh`.
-* Ensure the user/group that executes your poller also has read and execute permissions on the script.
-  One way to test this is to `su` to the user/group that runs E-Series-MCP
-  and ensure that the `su`-ed user/group can execute the script too.
-* Make sure that your script emits valid YAML. You can use [YAML Lint](http://www.yamllint.com/) to check your output. Test script output with `./script.sh 10.1.1.1 admin | yamllint -` to ensure the output is valid YAML.
-* The server does not include script stdout or stderr in errors. Keep stdout reserved for credentials YAML; troubleshoot a failing script separately without printing its credentials.
+- Ensure that the account running E-Series-MCP can read and execute the script and read any files it needs.
+- In a container, mount the script and its dependencies, and use paths inside the container in `eseries.yaml`. The [Distroless](https://github.com/GoogleContainerTools/distroless) debug image includes `#!/busybox/sh`; it does not include Bash, `curl`, or `jq`.
+- Keep stdout reserved for credentials YAML. Check the script's output format with placeholder credentials; E-Series-MCP does not include script stdout or stderr in errors.

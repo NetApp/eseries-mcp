@@ -1,32 +1,33 @@
 # What is NetApp E-Series-MCP?
 
-> E-Series-MCP is NetApp's E-Series model context protocol server
+> E-Series-MCP is NetApp's Model Context Protocol server for E-Series and EF-Series.
 
-The E-Series Model Context Protocol (MCP) server provides MCP clients like GitHub Copilot, Claude Desktop, and other large language models (LLMs) access to your NetApp E-Series and EF-Series storage systems. Create automation tools enabling self-service provisioning and lifecycle management.
-
-Supports multi-system management, storage pool and volume lifecycle operations, hosts and host groups, volume mappings, and snapshots.
+E-Series-MCP connects MCP clients such as GitHub Copilot in VS Code to the SANtricity Web Services API on your storage controllers. Use one server to inspect multiple storage systems and manage storage pools, volumes, hosts, host groups, mappings, and snapshots.
 
 :star2: Use Cases
 
-- **AI-Assisted Storage Management**: Direct integration with AI assistants via MCP
-- **Self-Service Provisioning**: Allow users to provision and manage storage resources through natural language commands.
-- **Data Protection**: Snapshot group and snapshot management
-- **Multi-System Management**: Manage multiple E-Series storage systems through a single MCP interface.
-- **Custom Workflows**: Create custom workflows and automations tailored to your specific storage environment.
+- **AI-Assisted Storage Management**: Ask an MCP client to inspect storage health, capacity, and events.
+- **Self-Service Provisioning**: Create volumes and map them to hosts.
+- **Data Protection**: Manage snapshot groups and snapshot images.
+- **Multi-System Management**: Manage multiple storage systems through one MCP endpoint.
 
-E-Series-MCP is open-source, built with Go, released under an [Apache2 license](https://github.com/NetApp/eseries-mcp/blob/main/LICENSE).
+E-Series-MCP is written in Go and licensed under the [Apache License 2.0](LICENSE).
 
-To get started, check out our [documentation](https://netapp.github.io/eseries-mcp/latest/) and install E-Series-MCP.
+## Quick Start
 
-# Community
+1. [Prepare a storage system](docs/prepare-eseries.md) and create an `eseries.yaml` with its management address and credentials.
+2. [Build and start the MCP server](docs/install.md), or [deploy with Helm](docs/helm.md). Use `--read-only` if you only need discovery and queries.
+3. [Connect your MCP client](docs/install.md#mcp-client-integration) and try “List all storage systems.”
 
-There is a vibrant community of E-Series-MCP users
-on [Discord](https://github.com/NetApp/eseries-mcp/blob/main/SUPPORT.md#getting-help)
-and GitHub [discussions](https://github.com/NetApp/eseries-mcp/discussions). Come join! :wave:
+## Community
 
-# Documentation
+See [Getting Help](SUPPORT.md#getting-help) for NetApp Discord and GitHub Discussions. :wave:
 
-:closed_book: https://netapp.github.io/eseries-mcp/latest/
+## Documentation
+
+:closed_book: [Overview](docs/index.md) · [MCP Tools](docs/tools.md) · [Usage Examples](docs/examples.md)
+
+With [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/) installed, run `just docs` from the repository root to preview the documentation site locally.
 
 ---
 

@@ -1,74 +1,64 @@
-## OAuth for E-Series MCP server
+# MCP OAuth
 
-### Prerequisites
+Use `McpAuth` in `eseries.yaml` to require an OAuth bearer token on inbound MCP requests. This is separate from the [credentials](prepare-eseries.md#authentication) E-Series-MCP sends to the SANtricity Web Services API.
 
-- Issuer: Defined in the `McpAuth` section of the `eseries.yaml` [Configuration File](#configuration-file).
-- Auth Token: Either provided in the `mcp.json` file for [MCP Client Integration](#mcp-client-integration) or included in any HTTP/HTTPS request using the `Authorization` header.
+## Prerequisites
 
-### Configuration File
+- An OpenID Connect (OIDC) issuer reachable from the MCP server. The server fetches the issuer's discovery document and JSON Web Key Set (JWKS) at startup.
+- A signed JWT access token issued for the configured audience. Use the same token issuer and, if configured, scope when obtaining the token for your client.
+- HTTPS for clients connecting over the network. See [Serving over HTTPS](prepare-eseries.md#serving-over-https-tls).
 
-To configure OAuth authentication and restrict unauthorized access to your MCP server, add the `McpAuth` section to your configuration file. Use the [eseries-example.yaml](https://github.com/NetApp/eseries-mcp/blob/main/eseries-example.yaml) template as a reference.
+## Configuration File
 
-By default, the system looks for the `eseries.yaml` file in its working directory (`/opt/mcp` inside the container).
-
-Below is a sample content of the `eseries.yaml` file:
+Add this top-level section to your [configuration file](install.md#configuration-file), alongside `Pollers`. Replace the example issuer and audience with values from your identity provider. `audience` is the expected `aud` claim and need not be the URL clients connect to.
 
 ```yaml
 McpAuth:
-  issuer: http://localhost:9090/realms/REALM
-  audience: http://localhost:8080
-
-Pollers:
-  array1:
-    addr: 10.0.0.1
-    collectors: [Eseries]
-    username: admin
-    password: password
-    use_insecure_tls: true
+  issuer: https://idp.example.com/realms/storage
+  audience: https://mcp.example.com
 ```
 
-Below is a table describing the configuration options in the `McpAuth` section:
+| Option | Type | Description |
+|--------|------|-------------|
+| `issuer` | required, string | Issuer URL. The server reads `jwks_uri` from the issuer's `/.well-known/openid-configuration` document. |
+| `audience` | required, string | Expected audience in the token's `aud` claim. |
+| `alg` | optional, string or list | Override the algorithms derived from the issuer's JWKS. Accepts `alg: RS256` or `alg: [RS256, ES256]`. |
+| `scope` | optional, string | One required scope in the token's space-separated `scope` claim. If omitted, no scope is required. |
 
-| Option     | Type             | Description                                                                                                                                                                                                                                                                                                                                                                                   | Default |
-|------------|------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|
-| `issuer`   | required, string | The name of the issuer of the authentication token, used to generate the `jwks_uri` for fetching public keys. Examples: <br/> - https://AUTH0_DOMAIN (for Auth0 configuration) <br/> - http://KEYCLOAK_URL/realms/REALM (for Keycloak configuration)                                                                                                                                          |         |
-| `alg`      | optional, string or list | The permitted token-signing algorithm(s) the server will accept when validating the Bearer token against the issuer's public keys. Accepts a single value (`alg: RS256`) or a list (`alg: [RS256, ES256]`). When omitted, the permitted algorithms are **derived automatically from the issuer's JWKS** (each key's `alg`, or inferred from its key type/curve; RSA keys without an explicit `alg` default to `RS256`). Set this only to override the derived set. Supported asymmetric algorithms include: <br/> - RSA Digital Signatures: `[RS256, RS384, RS512]` <br/> - RSA-PSS Digital Signatures: `[PS256, PS384, PS512]` <br/> - ECDSA (Elliptic Curve) Signatures: `[ES256, ES384, ES512]` <br/> - EdDSA (Edwards-curve) Signatures: `[EdDSA]` | derived from JWKS |
-| `audience` | required, string | The expected audience allowed to access MCP tools.                                                                                                                                                                                                                                                                                                                                            |         |
-| `scope`    | optional, string | The expected scope allowed to access MCP tools. The default scope is empty                                                                                                                                                                                                                                                                                                                    |         |
+The server supports RSA (`RS256`, `RS384`, `RS512`), RSA-PSS (`PS256`, `PS384`, `PS512`), ECDSA (`ES256`, `ES384`, `ES512`), and Ed25519 (`EdDSA`). When `alg` is omitted, the server uses each key's advertised algorithm or infers it from the key type and curve. An RSA key without an advertised algorithm defaults to `RS256`.
 
+!!! note "OAuth is optional"
 
-### MCP Client Integration
+    Without `McpAuth`, the server does not require client authentication.
 
-To integrate the E-Series MCP server with your MCP client (e.g., GitHub Copilot, Claude Desktop), configure the `mcp.json` file with the `Authorization` header containing the Bearer `AUTH_TOKEN`. This enables the MCP client to connect to the MCP server using OAuth authentication.
+## MCP Client Integration
 
-Below is a sample content for the `mcp.json` file:
+The client sends `Authorization: Bearer <MCP_ACCESS_TOKEN>` to the MCP endpoint. For example, in VS Code, use `.vscode/mcp.json` with a secret input:
 
 ```json
 {
   "servers": {
     "eseries-mcp": {
       "type": "http",
-      "url": "http://your-mcp-server-ip:8080",
-       "headers": {
-           "Authorization": "Bearer AUTH_TOKEN"
-       }
+      "url": "https://mcp.example.com/",
+      "headers": {
+        "Authorization": "Bearer ${input:mcp-access-token}"
+      }
     }
-  }
+  },
+  "inputs": [
+    {
+      "id": "mcp-access-token",
+      "type": "promptString",
+      "description": "MCP OAuth access token",
+      "password": true
+    }
+  ]
 }
 ```
 
-### MCP Specification Compliance
+Do not substitute a SANtricity access token here. Both connections can use `Authorization: Bearer`, but the MCP token comes from your OIDC issuer and the SANtricity token goes from the server to the storage controller.
 
-The E-Series MCP server adheres to most of the mandatory requirements outlined in the MCP Authorization Specification.
+## Protected Resource Metadata
 
-#### Unique key offerings
-- Discovery Endpoints - Fully compliant with RFC 9728 implementation.
-- Token Audience Validation - Enforces strict security boundaries.
-- Token Algorithm Validation - Enforces strict security boundaries.
-- Token Scope Validation - Enforces strict security boundaries.
-- WWW-Authenticate Headers - Provides proper handling of `401 Unauthorized` responses.
-
-The OAuth Discovery endpoint is available at:
-`/.well-known/oauth-protected-resource`
-
-This endpoint provides Protected Resource Metadata for OAuth compliance.
+When `McpAuth` is configured, `/.well-known/oauth-protected-resource` returns the resource identifier, authorization server, and any required scope. The server checks token signature, issuer, audience, expiration, and configured scope. Unauthorized MCP requests receive a `401` challenge with `WWW-Authenticate`. The MCP server validates access tokens; the identity provider issues them. `/health` does not require a bearer token.
