@@ -24,8 +24,7 @@ const (
 	CheckTools         = "CHECK_TOOLS"
 	OpenaiModelVersion = "gpt-4.1"
 	ConfigFile         = "eseries.yaml"
-	System             = "my-eseries-system"
-	SystemStr          = "On the " + System + " storage system, "
+	TestSystemEnv      = "ESERIES_TEST_SYSTEM"
 )
 
 var testAgent *Agent
@@ -339,6 +338,34 @@ func SkipIfMissing(t *testing.T, vars ...string) {
 	if !anyMatches {
 		t.Skipf("Set one of %s envvars to run the test", strings.Join(vars, ", "))
 	}
+}
+
+// testSystem returns the name and poller of the storage system the integration tests run against.
+// The poller is named by the ESERIES_TEST_SYSTEM envvar and read from eseries.yaml in this directory.
+// The test is skipped when either is missing.
+func testSystem(t *testing.T) (string, *config.Poller) {
+	t.Helper()
+	name := os.Getenv(TestSystemEnv)
+	if name == "" {
+		t.Skipf("Set the %s envvar to the name of a poller in integration/test/%s to run the test", TestSystemEnv, ConfigFile)
+	}
+	if _, err := os.Stat(ConfigFile); err != nil {
+		t.Skipf("Create integration/test/%s with a poller for your test storage system to run the test: %v", ConfigFile, err)
+	}
+	cfg, err := config.ReadConfig(ConfigFile)
+	if err != nil {
+		t.Fatalf("Error parsing the config: %v", err)
+	}
+	poller := cfg.Pollers[name]
+	if poller == nil {
+		t.Fatalf("%s=%s is not an E-Series poller in %s", TestSystemEnv, name, ConfigFile)
+	}
+	return name, poller
+}
+
+// onSystem prefixes a prompt with the storage system it is about.
+func onSystem(system string) string {
+	return "On the " + system + " storage system, "
 }
 
 // countByLabel returns how many objects in the api collection of the storage system have label.

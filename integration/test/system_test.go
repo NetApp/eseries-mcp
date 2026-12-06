@@ -7,12 +7,11 @@ import (
 	"net/http"
 	"testing"
 	"time"
-
-	"github.com/netapp/eseries-mcp/config"
 )
 
 func TestSystem(t *testing.T) {
 	SkipIfMissing(t, CheckTools)
+	system, poller := testSystem(t)
 
 	host := rn("mcptest_host")
 	tests := []struct {
@@ -29,33 +28,24 @@ func TestSystem(t *testing.T) {
 		},
 		{
 			name:               "Clean host",
-			input:              SystemStr + "delete host " + host,
+			input:              onSystem(system) + "delete host " + host,
 			expectedESeriesErr: "because it does not exist",
 			verifyAPI:          eseriesVerifier{api: "hosts", label: host, validationFunc: deleteObject},
 		},
 		{
 			name:               "Create host",
-			input:              SystemStr + "create a Linux host " + host + " with iSCSI initiator iqn.2024-01.com.example:" + host,
+			input:              onSystem(system) + "create a Linux host " + host + " with iSCSI initiator iqn.2024-01.com.example:" + host,
 			expectedESeriesErr: "",
 			verifyAPI:          eseriesVerifier{api: "hosts", label: host, validationFunc: createObject},
 		},
 		{
 			name:               "Delete host",
-			input:              SystemStr + "delete host " + host,
+			input:              onSystem(system) + "delete host " + host,
 			expectedESeriesErr: "",
 			verifyAPI:          eseriesVerifier{api: "hosts", label: host, validationFunc: deleteObject},
 		},
 	}
 
-	cfg, err := config.ReadConfig(ConfigFile)
-	if err != nil {
-		t.Fatalf("Error parsing the config: %v", err)
-	}
-
-	poller := cfg.Pollers[System]
-	if poller == nil {
-		t.Fatalf("storage system %s is not in %s", System, ConfigFile)
-	}
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: poller.InsecureTLS(), // #nosec G402
