@@ -1,14 +1,16 @@
-# GO_VERSION should be overridden by the build script via --build-arg GO_VERSION=$value
-ARG GO_VERSION
-FROM golang:${GO_VERSION} AS builder
+# Release builds pass GO_VERSION from .go.env.
+ARG GO_VERSION=1.27.4
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS builder
 
 SHELL ["/bin/bash", "-c"]
 
 ARG INSTALL_DIR=/opt/mcp
 ARG BUILD_DIR=/opt/home
 ARG VERSION=1.0.0
+ARG COMMIT=HEAD
 ARG JUST_VERSION=1.42.4
-ARG JUST_URL=${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz
+ARG BUILDARCH
+ARG TARGETARCH
 
 WORKDIR $BUILD_DIR
 
@@ -16,11 +18,14 @@ RUN mkdir -p $INSTALL_DIR
 
 COPY . .
 
-# Install just, a command runner used in the build process. We use the musl version to ensure it runs in the distroless image.
-RUN wget -O - "https://github.com/casey/just/releases/download/${JUST_URL}" \
-  | tar -xz -C /usr/local/bin just
+# Run build checks on the host architecture, then compile for the image platform.
+RUN set -euo pipefail; \
+  case "$BUILDARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac; \
+  wget -O - "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${arch}-unknown-linux-musl.tar.gz" \
+    | tar -xz -C /usr/local/bin just
 
-RUN just VERSION=$VERSION build
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+  BUILD_COMMIT="$COMMIT" just VERSION="$VERSION" GOARCH="$TARGETARCH" build
 
 RUN cp -a $BUILD_DIR/eseries-mcp $INSTALL_DIR/
 RUN cp -a $BUILD_DIR/conf $INSTALL_DIR/

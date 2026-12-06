@@ -1,221 +1,148 @@
 pipeline {
-    agent {label 'buildserver'}
+    agent { label 'buildserver' }
+
+    options {
+        skipDefaultCheckout()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
 
     parameters {
-        string(name: 'VERSION', defaultValue: 'nightly', description: '[Optional] "nightly" for nightly builds (default), or an explicit version (e.g. 26.4.0) for a real release. Used as-is for the docker tag.')
-        string(name: 'BRANCH', defaultValue: 'main', description: '[Optional] Branch name to clone. Default (main) ')
-        string(name: 'DOCKER_PUBLISH', defaultValue: 'false', description: 'true to publish to ghcr.io')
-        string(name: 'RUN_TEST', defaultValue: 'true', description: 'false to skip test')
-        string(name: 'OVERWRITE_DOCKER_LATEST_TAG', defaultValue: 'false', description: 'true to overwrite latest tag at ghcr.io. Works only if DOCKER_PUBLISH is true')
-        string(name: 'CHART_PUBLISH', defaultValue: 'false', description: 'true to publish the Helm chart to oci://ghcr.io/netapp/charts for a real release (chart version/appVersion set to the VERSION param). Nightly (VERSION=nightly) always publishes/overwrites a fixed 1.0.0-nightly chart version with appVersion=nightly.')
+        string(name: 'VERSION', defaultValue: 'nightly', description: 'Image tag; use a SemVer version for a release chart')
+        string(name: 'BRANCH', defaultValue: 'main', description: 'Branch to build')
+        booleanParam(name: 'RUN_TEST', defaultValue: false, description: 'Run the dedicated live-array smoke job')
+        string(name: 'SMOKE_SYSTEM', defaultValue: '', description: 'Poller name for the live smoke job')
+        string(name: 'SMOKE_CONFIG_CREDENTIALS_ID', defaultValue: '', description: 'Jenkins secret-file ID for the smoke config')
+        string(name: 'SMOKE_MCP_BEARER_CREDENTIALS_ID', defaultValue: '', description: 'Optional Jenkins secret-text ID for MCP bearer auth')
+        booleanParam(name: 'DOCKER_PUBLISH', defaultValue: false, description: 'Publish the versioned image to GHCR')
+        booleanParam(name: 'OVERWRITE_DOCKER_LATEST_TAG', defaultValue: false, description: 'Also update latest when DOCKER_PUBLISH is enabled')
+        booleanParam(name: 'CHART_PUBLISH', defaultValue: false, description: 'Publish the chart to GHCR')
+        booleanParam(name: 'DOCS_PUBLISH', defaultValue: false, description: 'Publish the versioned docs to gh-pages')
     }
 
     environment {
-        GIT_ESERIES_MCP_TOKEN = credentials('GIT_ESERIES_MCP_TOKEN')
-        VERSION = sh (returnStdout: true, script: """
-        echo \"${params.VERSION}\"
-        """).trim()
-        BRANCH = getBranchName(env.CHANGE_BRANCH, params.BRANCH)
-        DOCKER_PUBLISH = sh (returnStdout: true, script: """
-        echo \"${params.DOCKER_PUBLISH}\"
-        """).trim()
-        OVERWRITE_DOCKER_LATEST_TAG = sh (returnStdout: true, script: """
-        echo \"${params.OVERWRITE_DOCKER_LATEST_TAG}\"
-        """).trim()
-        CHART_PUBLISH = sh (returnStdout: true, script: """
-        echo \"${params.CHART_PUBLISH}\"
-        """).trim()
-        targetParentLocation = "/opt/home/nightly/"
-        eseriesMcpPath = "eseries-mcp"
-        ghcrESeriesMcpImage = "ghcr.io/netapp/eseries-mcp"
-        ghcrESeriesMcpChartRepo = "oci://ghcr.io/netapp/charts"
-        USERNAME = "ebarron"
-        COMMIT_ID = sh(returnStdout: true, script: 'git rev-parse HEAD')
+        IMAGE_REPO = 'ghcr.io/netapp/eseries-mcp'
+        CHART_REPO = 'oci://ghcr.io/netapp/charts'
+        GITHUB_CREDENTIALS_ID = 'GIT_ESERIES_MCP_TOKEN'
     }
 
     stages {
-        stage("Initialization") {
+        stage('Checkout and preflight') {
             steps {
-                buildName "${BUILD_NUMBER}_$BRANCH"
+                deleteDir()
                 script {
-                    currentStage = 'Initialization'
+                    if (!(params.VERSION ==~ /[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}/)) {
+                        error('VERSION must be a valid Docker tag')
+                    }
+                    if (params.RUN_TEST && (!params.SMOKE_SYSTEM.trim() || !params.SMOKE_CONFIG_CREDENTIALS_ID.trim())) {
+                        error('RUN_TEST requires SMOKE_SYSTEM and SMOKE_CONFIG_CREDENTIALS_ID')
+                    }
+                    checkout(scmGit(
+                        branches: [[name: env.CHANGE_BRANCH ?: params.BRANCH]],
+                        userRemoteConfigs: [[credentialsId: env.GITHUB_CREDENTIALS_ID, url: 'https://github.com/NetApp/eseries-mcp.git']]
+                    ))
+                    env.RELEASE_VERSION = params.VERSION
+                    env.EXACT_COMMIT = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    env.LOCAL_IMAGE = "eseries-mcp-ci:${env.EXACT_COMMIT.take(12)}-${env.BUILD_NUMBER}"
                 }
             }
         }
 
-        stage('Download Prerequisites') {
+        stage('Build and archive AMD64 image') {
             steps {
                 sh '''
-               apt install -y git-all
-               apt-get install -y build-essential
+                    set -eu
+                    . ./.go.env
+                    context="$(mktemp)"
+                    trap 'rm -f "$context"' EXIT
+                    git archive --format=tar "$EXACT_COMMIT" > "$context"
+                    docker build --platform linux/amd64 --build-arg "GO_VERSION=$GO_VERSION" \
+                        --build-arg "VERSION=$RELEASE_VERSION" --build-arg "COMMIT=${EXACT_COMMIT}" \
+                        -t "$LOCAL_IMAGE" - < "$context"
+                    docker save "$LOCAL_IMAGE" -o docker_eseries_mcp.tar
                 '''
+                archiveArtifacts artifacts: 'docker_eseries_mcp.tar', fingerprint: true
                 script {
-                    currentStage = 'Download Prerequisites'
+                    env.ARTIFACT_IMAGE_ID = sh(returnStdout: true, script: 'docker image inspect --format "{{.Id}}" "$LOCAL_IMAGE"').trim()
                 }
             }
         }
 
-        stage('Git Clone E-Series MCP') {
+        stage('Run live smoke') {
+            when { expression { params.RUN_TEST } }
             steps {
-               cleanWs()
-               sh '''
-                git clone --branch $BRANCH https://$GIT_ESERIES_MCP_TOKEN@github.com/NetApp/eseries-mcp.git .
-                '''
-
-                script {
-                    def file = readFile('.go.env')
-                    currentStage = 'Git Clone E-Series MCP'
-                    file.split('\n').each { envLine ->
-                        def (key, value) = envLine.tokenize('=')
-                        env."${key}" = "${value}"
-                    }
-                }
+                build job: 'ESeries-MCP/smoke', parameters: [
+                    string(name: 'VERSION', value: env.RELEASE_VERSION),
+                    string(name: 'COMMIT', value: env.EXACT_COMMIT),
+                    string(name: 'DOCKER', value: "${env.BUILD_URL}artifact/docker_eseries_mcp.tar"),
+                    string(name: 'IMAGE_TAG', value: env.LOCAL_IMAGE),
+                    string(name: 'IMAGE_ID', value: env.ARTIFACT_IMAGE_ID),
+                    string(name: 'TEST_SYSTEM', value: params.SMOKE_SYSTEM),
+                    string(name: 'CONFIG_CREDENTIALS_ID', value: params.SMOKE_CONFIG_CREDENTIALS_ID),
+                    string(name: 'MCP_BEARER_CREDENTIALS_ID', value: params.SMOKE_MCP_BEARER_CREDENTIALS_ID)
+                ]
             }
         }
 
-        stage('Setup GO') {
+        stage('Publish image') {
+            when { expression { params.DOCKER_PUBLISH } }
             steps {
-                sh '''
-                wget -q -O go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-                rm -rf /usr/local/go && tar -C /usr/local -xzf go.tar.gz
-                '''
-                script {
-                    currentStage = 'Setup GO'
-                }
-            }
-        }
-
-        stage('Build E-Series MCP Docker Image') {
-            steps {
-                withCredentials([string(credentialsId: 'GIT_ESERIES_MCP_TOKEN', variable: 'GIT_ESERIES_MCP_TOKEN')]) {
-                    script {
-                        def gitTokenFile = "${env.WORKSPACE}/git_eseries_mcp_token"
-                        currentStage = 'Build E-Series MCP Docker Image'
-                        writeFile file: gitTokenFile, text: env.GIT_ESERIES_MCP_TOKEN
-
-                        sh '''
-                        set -e
-                        docker build -f Dockerfile --build-arg GO_VERSION=${GO_VERSION} --build-arg VERSION=$VERSION -t ${ghcrESeriesMcpImage}:latest -t ${ghcrESeriesMcpImage}:$VERSION . --no-cache
-                        targetLocation=$targetParentLocation$VERSION-$BRANCH
-                        mkdir -p $targetLocation
-                        docker save -o ${targetLocation}/docker_eseries_mcp.tar ${ghcrESeriesMcpImage}:latest
-                        '''
-                    }
-                }
-            }
-        }
-
-        stage('Publish builds locally'){
-            steps {
-                script {
-                    currentStage = 'Publish builds locally'
-                }
-                dir("$targetParentLocation${env.VERSION}-$BRANCH") {
-                    archiveArtifacts artifacts: '**', fingerprint: true
-                }
-            }
-        }
-
-
-        stage('Run Tests') {
-            when {
-                expression {
-                    return params.RUN_TEST == 'true';
-                }
-            }
-            steps {
-                script {
-                    currentStage = 'Run Tests'
-                    dockerBuild = "${BUILD_URL}/artifact/docker_eseries_mcp.tar"
-                    build job: 'ESeries-MCP/smoke', parameters: [string(name: 'VERSION', value: "${VERSION}"), string(name: 'BRANCH', value: "${BRANCH}"), string(name: 'DOCKER', value: "${dockerBuild}")]
-                }
-            }
-        }
-
-        stage('Publish E-Series MCP Docker Image') {
-            when {
-                expression {
-                    return env.DOCKER_PUBLISH == 'true'
-                }
-            }
-            steps {
-                withCredentials([string(credentialsId: 'GIT_ESERIES_MCP_TOKEN', variable: 'GIT_ESERIES_MCP_TOKEN')]) {
-                    script {
-                        currentStage = 'Publish E-Series MCP Docker Image'
-                    }
+                withCredentials([usernamePassword(credentialsId: env.GITHUB_CREDENTIALS_ID,
+                    usernameVariable: 'GHCR_USER', passwordVariable: 'GHCR_TOKEN')]) {
                     sh '''
-                    echo $GIT_ESERIES_MCP_TOKEN | docker login ghcr.io -u $USERNAME --password-stdin
-                    if [ "$VERSION" != "nightly" ]; then
-                        docker push ${ghcrESeriesMcpImage}:$VERSION
-                    fi
-                    '''
-                    script {
-                        if (env.OVERWRITE_DOCKER_LATEST_TAG == 'true') {
-                            sh '''
-                            docker push ${ghcrESeriesMcpImage}:latest
-                            '''
-                        }
-                    }
-                }
-            }
-        }
-
-        stage('Package & Publish Helm Chart') {
-            when {
-                expression {
-                    return env.CHART_PUBLISH == 'true' && env.VERSION != 'nightly'
-                }
-            }
-            steps {
-                withCredentials([string(credentialsId: 'GIT_ESERIES_MCP_TOKEN', variable: 'GIT_ESERIES_MCP_TOKEN')]) {
-                    script {
-                        currentStage = 'Package & Publish Helm Chart'
-                    }
-                    sh '''
-                    set -e
-                    rm -f eseries-mcp-*.tgz
-                    helm package charts/eseries-mcp --version "$VERSION" --app-version "$VERSION"
-                    echo $GIT_ESERIES_MCP_TOKEN | helm registry login ghcr.io -u $USERNAME --password-stdin
-                    helm push eseries-mcp-"$VERSION".tgz ${ghcrESeriesMcpChartRepo}
-                    '''
-                }
-            }
-        }
-
-        stage('Publish Nightly to GitHub') {
-            when {
-                expression {
-                    return params.VERSION == 'nightly' && env.BRANCH == 'main'
-                }
-            }
-            steps {
-                withCredentials([string(credentialsId: 'GIT_ESERIES_MCP_TOKEN', variable: 'GIT_ESERIES_MCP_TOKEN')]) {
-                    script {
-                        // Write the GIT_ESERIES_MCP_TOKEN to a temporary file
-                        def gitTokenFile = "${env.WORKSPACE}/git_eseries_mcp_token"
-                        currentStage = 'Publish E-Series MCP Docker Nightly Image to GitHub'
-                        writeFile file: gitTokenFile, text: env.GIT_ESERIES_MCP_TOKEN
-
-                        sh '''
-                        if [ $(git tag -l nightly) ]; then
-                            git push https://$GIT_ESERIES_MCP_TOKEN@github.com/NetApp/eseries-mcp.git --delete nightly
+                        set +x
+                        set -eu
+                        registry_dir="$(mktemp -d)"
+                        trap 'rm -rf "$registry_dir"' EXIT
+                        printf '%s' "$GHCR_TOKEN" | docker --config "$registry_dir" login ghcr.io -u "$GHCR_USER" --password-stdin
+                        docker tag "$LOCAL_IMAGE" "$IMAGE_REPO:$RELEASE_VERSION"
+                        docker --config "$registry_dir" push "$IMAGE_REPO:$RELEASE_VERSION"
+                        if [ "$OVERWRITE_DOCKER_LATEST_TAG" = true ]; then
+                            docker tag "$LOCAL_IMAGE" "$IMAGE_REPO:latest"
+                            docker --config "$registry_dir" push "$IMAGE_REPO:latest"
                         fi
-                        # Image is already built and tagged :nightly directly (VERSION=nightly), just push it.
-                        echo $GIT_ESERIES_MCP_TOKEN | docker login ghcr.io -u $USERNAME --password-stdin
-                        docker push ${ghcrESeriesMcpImage}:nightly
-                        # Package and publish the nightly Helm chart too, ungated by CHART_PUBLISH --
-                        # mirrors the docker :nightly push above.
-                        rm -f eseries-mcp-*.tgz
-                        helm package charts/eseries-mcp --version "1.0.0-nightly" --app-version "nightly"
-                        echo $GIT_ESERIES_MCP_TOKEN | helm registry login ghcr.io -u $USERNAME --password-stdin
-                        helm push eseries-mcp-1.0.0-nightly.tgz ${ghcrESeriesMcpChartRepo}
-                         # Add a dummy user/email for mike deploy to work
-                        git config user.name eseries-mcp
-                        git config user.email eseries-mcp
-                        git fetch origin gh-pages:gh-pages
-                        mike deploy -r https://$GIT_ESERIES_MCP_TOKEN@github.com/NetApp/eseries-mcp.git --push --update-aliases nightly
-                        '''
-                    }
+                    '''
+                }
+            }
+        }
+
+        stage('Publish chart') {
+            when { expression { params.CHART_PUBLISH } }
+            steps {
+                withCredentials([usernamePassword(credentialsId: env.GITHUB_CREDENTIALS_ID,
+                    usernameVariable: 'GHCR_USER', passwordVariable: 'GHCR_TOKEN')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        registry_dir="$(mktemp -d)"
+                        trap 'rm -rf "$registry_dir"' EXIT
+                        chart_version="$RELEASE_VERSION"
+                        if [ "$RELEASE_VERSION" = nightly ]; then chart_version=1.0.0-nightly; fi
+                        helm package charts/eseries-mcp --version "$chart_version" --app-version "$RELEASE_VERSION" --destination "$registry_dir"
+                        printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GHCR_USER" --password-stdin \
+                            --registry-config "$registry_dir/registry.json"
+                        helm push "$registry_dir/eseries-mcp-$chart_version.tgz" "$CHART_REPO" \
+                            --registry-config "$registry_dir/registry.json"
+                    '''
+                }
+            }
+        }
+
+        stage('Publish docs') {
+            when { expression { params.DOCS_PUBLISH } }
+            steps {
+                withCredentials([gitUsernamePassword(credentialsId: env.GITHUB_CREDENTIALS_ID, gitToolName: 'Default')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        if git ls-remote --exit-code --heads origin gh-pages >/dev/null; then
+                            git fetch origin gh-pages:gh-pages
+                        else
+                            [ "$?" -eq 2 ]
+                        fi
+                        GIT_AUTHOR_NAME=eseries-mcp GIT_AUTHOR_EMAIL=eseries-mcp \
+                        GIT_COMMITTER_NAME=eseries-mcp GIT_COMMITTER_EMAIL=eseries-mcp \
+                            mike deploy --push --update-aliases "$RELEASE_VERSION"
+                    '''
                 }
             }
         }
@@ -223,218 +150,7 @@ pipeline {
 
     post {
         always {
-            sh '''
-                containers=$(docker ps -aq)
-                if [ -n "$containers" ]; then
-                    echo "$containers" | xargs docker rm -f
-                fi
-                images=$(docker images -q | sort -u)
-                if [ -n "$images" ]; then
-                    echo "$images" | xargs docker rmi -f
-                fi
-                docker builder prune --force
-                docker system prune --force --volumes
-            '''
+            sh 'if [ -n "${LOCAL_IMAGE:-}" ]; then docker image rm "$LOCAL_IMAGE" || true; fi'
         }
-        failure {
-            sendNotification("FAILED")
-        }
-        success {
-            sendNotification("SUCCESS")
-        }
-        aborted {
-             sendNotification("Aborted")
-        }
-    }
-}
-
-def getBranchName(gitBranchName, paramBranchName) {
-    if (gitBranchName != null) {
-        gitBranchName = gitBranchName.replace('origin/', '')
-        if (gitBranchName?.trim() && gitBranchName != "main") {
-            return gitBranchName
-        }
-    }
-    return paramBranchName
-}
-
-def void sendNotification(def status) {
-    def eseriesMCPProjectName = 'E-Series MCP'
-    def msWorkflowUrl = "${ESERIES_MCP_TEAM_HOOK}"
-    def prName = env.CHANGE_TITLE ?: "N/A"
-    def prNo = env.CHANGE_ID ?: "N/A"
-    def buildState = status
-    def PrCommitter = env.CHANGE_AUTHOR_DISPLAY_NAME ?: env.CHANGE_AUTHOR ?: "N/A"
-    def startTime = new Date(currentBuild.startTimeInMillis).format("yyyy-MM-dd HH:mm:ss")
-    def jenkinsImageUrl = "https://www.jenkins.io/images/logos/jenkins/jenkins.png"
-    def statusMessage = "Jenkins Build SUCCESS"
-    def statusColor = "Good"
-    def stage = "All Stages Passed"
-
-    if (buildState == 'FAILED') {
-        jenkinsImageUrl = "https://www.jenkins.io/images/logos/fire/fire.png"
-        statusMessage = "Jenkins Build FAIL"
-        statusColor = "warning"
-        stage = "${currentStage}"
-    }
-
-    if (buildState == 'Aborted') {
-        jenkinsImageUrl = "https://www.jenkins.io/images/logos/fire/fire.png"
-        statusMessage = "Jenkins Build Aborted"
-        statusColor = "warning"
-        stage = "${currentStage}"
-    }
-
-    def payloadData = """
-    {
-        "type": "message",
-        "attachments": [
-            {
-                "contentType": "application/vnd.microsoft.card.adaptive",
-                "content": {
-                    "\$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-                    "type": "AdaptiveCard",
-                    "version": "1.4",
-                    "body": [
-                        {
-                            "type": "TextBlock",
-                            "size": "Medium",
-                            "weight": "Bolder",
-                            "text": "Build Notification"
-                        },
-                        {
-                            "type": "ColumnSet",
-                            "columns": [
-                                {
-                                    "type": "Column",
-                                    "items": [
-                                        {
-                                            "type": "Image",
-                                            "style": "Person",
-                                            "url": "${jenkinsImageUrl}",
-                                            "altText": "Jenkins Logo",
-                                            "size": "Medium",
-                                            "height": "50px",
-                                            "width": "48px"
-                                        }
-                                    ],
-                                    "width": "auto"
-                                },
-                                {
-                                    "type": "Column",
-                                    "items": [
-                                        {
-                                            "type": "TextBlock",
-                                            "weight": "Bolder",
-                                            "text": "${statusMessage}",
-                                            "color": "${statusColor}",
-                                            "wrap": true,
-                                            "size": "ExtraLarge",
-                                            "isSubtle": true
-                                        },
-                                        {
-                                            "type": "TextBlock",
-                                            "spacing": "None",
-                                            "text": "Build time: ${startTime}",
-                                            "wrap": true,
-                                            "isSubtle": true
-                                        }
-                                    ],
-                                    "width": "stretch"
-                                }
-                            ]
-                        },
-                        {
-                            "type": "FactSet",
-                            "facts": [
-                                {
-                                    "title": "Application Name:",
-                                    "value": "${eseriesMCPProjectName}"
-                                },
-                                {
-                                    "title": "Stage:",
-                                    "value": "${stage}"
-                                },
-                                {
-                                    "title": "Job Name:",
-                                    "value": "${env.JOB_BASE_NAME}"
-                                },
-                                {
-                                    "title": "Build Number:",
-                                    "value": "${env.BUILD_NUMBER}"
-                                },
-                                {
-                                    "title": "PR Number:",
-                                    "value": "${prNo}"
-                                },
-                                {
-                                    "title": "Commit Author:",
-                                    "value": "${PrCommitter}"
-                                }
-                            ],
-                            "spacing": "Medium",
-                            "separator": true
-                        },
-                        {
-                            "type": "TextBlock",
-                            "text": "${prName}",
-                            "wrap": true,
-                            "spacing": "Medium",
-                            "separator": true,
-                            "maxLines": 2,
-                            "size": "Small",
-                            "fontType": "Monospace",
-                            "weight": "Bolder",
-                            "color": "Accent"
-                        }
-                    ],
-                    "actions": [
-                        {
-                            "type": "Action.OpenUrl",
-                            "title": "View ${eseriesMCPProjectName} Build",
-                            "url": "${env.BUILD_URL}",
-                            "iconUrl": "https://i.ibb.co/Ks2JKfG/cloudbees-logo-icon-168396.png"
-                        }
-                    ],
-                    "rtl": false
-                }
-            }
-        ]
-    }
-    """
-
-    // This POST call would trigger notification to MS Teams channel
-    httpRequest(
-        httpMode: 'POST',
-        acceptType: 'APPLICATION_JSON',
-        contentType: 'APPLICATION_JSON',
-        url: msWorkflowUrl,
-        requestBody: payloadData
-    )
-}
-
-def void updateStatus(def commitId, def statusMsg, def buildUrl, def description, def gitToken,
-        def jobName) {
-    println("Job Name --> ${jobName}")
-    if(jobName.trim().startsWith("eseries-mcp/PR-")) {
-        println("Ignore GitHub check status update")
-        return
-    }
-    def encodedCommitId = java.net.URLEncoder.encode(commitId.toString(), "UTF-8")
-    def post = (HttpURLConnection) new URL("https://api.github.com/repos/NetApp/eseries-mcp/statuses/${encodedCommitId}").openConnection();
-    def message = '{ "state" :  "'+statusMsg+'", "target_url": "'+buildUrl+'", "description": "'+description+'", "context" : "Integration test result"  }'
-    post.requestMethod = 'POST'
-    post.setDoInput(true);
-    post.setDoOutput(true);
-    post.setRequestProperty("Accept", "application/vnd.github.v3+json")
-    post.setRequestProperty("Authorization", "token ${gitToken}")
-    post.getOutputStream().write(message.getBytes("UTF-8"));
-    println(new String(post.getOutputStream().toByteArray(), "UTF-8"));
-    def postRC = post.getResponseCode();
-    println(postRC);
-    if(postRC.equals(201)) {
-        println(post.getInputStream().getText());
-    }else {
-        throw new RuntimeException("Failed to update GitHub Check "+post.getInputStream().getText())
     }
 }

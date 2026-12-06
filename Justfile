@@ -1,7 +1,7 @@
 #!/usr/bin/env just --justfile
 
 VERSION      := `date +%Y.%m.%d | cut -c 3-`
-COMMIT       := `git rev-parse --short HEAD`
+COMMIT       := if env_var_or_default("BUILD_COMMIT", "") != "" { env_var("BUILD_COMMIT") } else { `git rev-parse --short HEAD 2>/dev/null || echo HEAD` }
 BUILD_DATE   := `date +%FT%T%z`
 GOARCH       := "amd64"
 GOOS         := `go env GOOS`
@@ -20,7 +20,7 @@ license-check:
     cd {{target}} && go mod tidy -diff || { echo "ERROR: {{target}}/go.mod is not tidy (see diff above) -- run 'just tidy'"; exit 1; }
     cd {{target}} && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run ./...
     cd {{target}} && go run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest $(go list ./... | grep -v /third_party/)
-    cd {{target}} && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+    cd {{target}} && go run golang.org/x/vuln/cmd/govulncheck@latest -test ./...
 
 @lint:
     just _lint-impl .
@@ -32,6 +32,7 @@ license-check:
 
 @test:
     go test ./...
+    cd integration && CHECK_TOOLS=0 go test ./...
 
 docs:
     mkdocs serve
@@ -45,18 +46,15 @@ build: lint ## Build the E-Series MCP server binary with development checks
 
 docker-build: ## Build Docker image (use DOCKER_TAG to customize tag, e.g., just docker-build DOCKER_TAG=eseries-mcp:dev)
 	@echo "Building Docker image..."
-	@docker build -f Dockerfile --build-arg GO_VERSION=${GO_VERSION} -t {{DOCKER_TAG}} .
+	@docker build --platform linux/amd64 --build-arg GO_VERSION="${GO_VERSION}" --build-arg VERSION={{quote(VERSION)}} --build-arg COMMIT={{quote(COMMIT)}} -t {{quote(DOCKER_TAG)}} .
 	@echo "✅ Docker image built: {{DOCKER_TAG}}"
 
-ci: ## Run integration tests
+ci-preflight: ## Validate live-test configuration without connecting to anything
+    cd integration && CHECK_TOOLS=1 go test -count=1 -run='^$' ./test
+
+ci: ## Run the explicitly configured live integration tests
     #!/usr/bin/env bash
     set -euo pipefail
-    TEST_SUFFIX="$(date +%s)"
-    VERSION="${VERSION:-$(date +%Y.%m.%d | cut -c 3-)}"
-    LD_FLAGS="-X 'github.com/netapp/eseries-mcp/version.VERSION=${VERSION}'"
-    echo "Integration CI: TEST_SUFFIX=$TEST_SUFFIX  VERSION=$VERSION"
-    export TEST_SUFFIX
     export CHECK_TOOLS=1
-    cd integration/test
-    go mod tidy
-    go test -v -timeout 1h -ldflags="$LD_FLAGS"
+    cd integration
+    go test -count=1 -v -timeout 15m ./test

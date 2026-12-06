@@ -1,38 +1,22 @@
 # Integration Tests
 
-The integration tests drive E-Series-MCP with an LLM and check the results on a real storage system.
-The repository does not include a test storage system; you must provide your own.
+`go test ./...` from `integration/` runs the offline mock tests and skips the live smoke test. The live test uses direct MCP calls, not an LLM. It checks the registered system, then creates and deletes one randomly named `mcptest_` host and verifies the changes through the SANtricity API. If the test fails partway through, it attempts to clean up only that host.
 
-The tests create and delete objects whose names start with `mcptest_`, for example hosts.
-Use a storage system where that is safe, and never one with production data.
+Use a dedicated non-production array. Configure a poller in an untracked `eseries.yaml` (default: `integration/test/eseries.yaml`) or set `ESERIES_TEST_CONFIG` to your config's absolute path. Start an MCP server with that same config and enable its write tools. The verifier uses the configured inline, file, or script authentication and discovers the system ID through SANtricity.
 
-## Prerequisites
-
-- `eseries.yaml` in `integration/test/` — an E-Series-MCP config file with a poller for your test storage system (**do not commit**, it is gitignored). The tests check results through the Web Services API with the poller's `username` and `password`, so set them inline:
-  ```yaml
-  Pollers:
-    my-test-array:
-      addr: 192.0.2.10
-      username: admin
-      password: <password>
-      use_insecure_tls: true
-      collectors:
-        - Eseries
-  ```
-- `ESERIES_TEST_SYSTEM` — the name of that poller, e.g. `my-test-array`. Export it, or set it in `.eseries-mcp.env`.
-- `.eseries-mcp.env` in `integration/test/` — LLM credentials (**do not commit**):
-  ```
-  LLM_USER=<your-username>
-  LLM_TOKEN=<your-llm-token>
-  ESERIES_TEST_SYSTEM=<poller name>
-  ```
-  Get your token from https://llm-proxy-api.ai.openeng.netapp.com/ui/
-- Start the MCP server with the same config: `ESERIES_MCP_CONFIG=integration/test/eseries.yaml go run main.go start --inspect-traffic --port 8083`
-
-Tests that need a storage system are skipped, with a message that says what is missing, when `ESERIES_TEST_SYSTEM` is not set or `integration/test/eseries.yaml` does not exist.
-
-## Running
+- Set `ESERIES_TEST_SYSTEM` to the poller name.
+- Set `MCP_URL` if the server does not listen on `http://127.0.0.1:8083`.
+- If MCP requires OAuth, supply a bearer from your OIDC provider in `ESERIES_TEST_MCP_BEARER`. This bearer is separate from outbound SANtricity credentials.
 
 ```bash
+just ci-preflight  # validates local config; makes no network connections
 just ci
 ```
+
+`just ci` opts in explicitly and fails if prerequisites are missing. Neither command modifies Go module files.
+
+## Jenkins
+
+The artifact job builds and archives an AMD64 image without publishing by default. `RUN_TEST` invokes the smoke job with the commit, version, tag, image ID, selected poller name, and Jenkins secret-file credential ID for the config. The smoke job needs Docker, curl, `just`, a Go installation that can select the pinned toolchain from `.go.env`, and read access to the build's archived artifact. It mounts the secret file only at runtime, never during an image build. Use outbound credentials the smoke runner and container can both access; any additional files or scripts must be provisioned separately. The smoke container's loopback health check uses HTTP; use the local instructions above for a server with native TLS.
+
+Configure `GIT_ESERIES_MCP_TOKEN` as a Jenkins username/password credential (GitHub username and token), with permissions for the actions you enable. Set `DOCKER_PUBLISH`, `CHART_PUBLISH`, or `DOCS_PUBLISH` explicitly to publish the respective artifact. Publishing `latest` additionally requires `OVERWRITE_DOCKER_LATEST_TAG`. The default nightly version does not turn publishing on.
