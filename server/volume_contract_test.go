@@ -85,10 +85,37 @@ func TestVolumeContract(t *testing.T) {
 			eseries: []exchange{
 				systemsGET(),
 				list("/volumes", volumesResp),
-				{method: http.MethodPost, path: sysPath + "/volumes/vol-1", body: `{"name":"mcptest_vol2"}`},
 				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`},
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1", body: `{"name":"mcptest_vol2"}`},
 			},
 			wantText: "volume updated successfully",
+		},
+		{
+			name: "refused expansion leaves the volume unchanged",
+			tool: "modify_volume",
+			args: args("volume_name", "mcptest_vol", "operation", "update", "volume_update", map[string]any{"new_volume_name": "mcptest_vol2", "size": "2GB"}),
+			eseries: []exchange{
+				systemsGET(),
+				list("/volumes", volumesResp),
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`,
+					status: http.StatusUnprocessableEntity, resp: systemErr("The operation cannot complete because a volume initialization is in progress.", "21")},
+			},
+			wantText: "message: The operation cannot complete because a volume initialization is in progress. code: 21",
+			wantErr:  true,
+		},
+		{
+			name: "failed rename after expansion is reported as partial",
+			tool: "modify_volume",
+			args: args("volume_name", "mcptest_vol", "operation", "update", "volume_update", map[string]any{"new_volume_name": "mcptest_vol2", "size": "2GB"}),
+			eseries: []exchange{
+				systemsGET(),
+				list("/volumes", volumesResp),
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`},
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1", body: `{"name":"mcptest_vol2"}`,
+					status: http.StatusUnprocessableEntity, resp: systemErr("The label is already in use.", "duplicateLabel")},
+			},
+			wantText: "volume=mcptest_vol was expanded, but renaming it failed",
+			wantErr:  true,
 		},
 		{
 			name: "shrinking a volume is rejected",

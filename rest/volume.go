@@ -23,7 +23,7 @@ func (c *Client) CreateVolume(ctx context.Context, poolName string, volume eseri
 	return c.send(ctx, http.MethodPost, "/volumes", nil, volume, nil)
 }
 
-// UpdateVolume renames a volume when newName is set and expands it when newSize is positive.
+// UpdateVolume expands a volume when newSize is positive and renames it when newName is set.
 // E-Series volumes can grow but not shrink.
 func (c *Client) UpdateVolume(ctx context.Context, name, newName string, newSize int64) error {
 	vol, err := c.getVolume(ctx, name)
@@ -41,15 +41,20 @@ func (c *Client) UpdateVolume(ctx context.Context, name, newName string, newSize
 		}
 	}
 
-	if newName != "" {
-		if err := c.send(ctx, http.MethodPost, "/volumes/"+url.PathEscape(vol.ID), nil, eseries.VolumeUpdate{Name: newName}, nil); err != nil {
+	// Expand first: it is the step more likely to be refused, e.g. while the volume initializes,
+	// and a refused expansion then leaves the volume unchanged.
+	if newSize > 0 {
+		expansion := eseries.VolumeExpansion{SizeUnit: "bytes", ExpansionSize: strconv.FormatInt(newSize, 10)}
+		if err := c.send(ctx, http.MethodPost, "/volumes/"+url.PathEscape(vol.ID)+"/expand", nil, expansion, nil); err != nil {
 			return err
 		}
 	}
 
-	if newSize > 0 {
-		expansion := eseries.VolumeExpansion{SizeUnit: "bytes", ExpansionSize: strconv.FormatInt(newSize, 10)}
-		if err := c.send(ctx, http.MethodPost, "/volumes/"+url.PathEscape(vol.ID)+"/expand", nil, expansion, nil); err != nil {
+	if newName != "" {
+		if err := c.send(ctx, http.MethodPost, "/volumes/"+url.PathEscape(vol.ID), nil, eseries.VolumeUpdate{Name: newName}, nil); err != nil {
+			if newSize > 0 {
+				return fmt.Errorf("volume=%s was expanded, but renaming it failed: %w", name, err)
+			}
 			return err
 		}
 	}
