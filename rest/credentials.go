@@ -23,6 +23,12 @@ type credentialsCache struct {
 	mu        sync.RWMutex
 }
 
+// CredentialsCache holds the credentials a credentials_script returned for one poller, in memory
+// only. See Client.UseCredentialsCache.
+type CredentialsCache struct {
+	credentialsCache
+}
+
 // scriptResponse represents the expected YAML output from the credentials script
 type scriptResponse struct {
 	Password  string `yaml:"password"`

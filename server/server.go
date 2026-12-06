@@ -69,6 +69,7 @@ type App struct {
 	httpClient     *http.Client
 	versionCache   sync.Map
 	systemIndex    map[string]string // lowercase name → canonical config name
+	credCaches     map[string]*rest.CredentialsCache
 	certFile       string
 	keyFile        string
 }
@@ -105,12 +106,14 @@ type jwkKey struct {
 func NewApp(cfg *config.ESeries, o Options, logger *slog.Logger) (*App, error) {
 	var err error
 	index := make(map[string]string, len(cfg.Pollers))
+	credCaches := make(map[string]*rest.CredentialsCache, len(cfg.Pollers))
 	for name := range cfg.Pollers {
 		key := strings.ToLower(name)
 		if existing, collision := index[key]; collision {
 			return nil, fmt.Errorf("poller names %q and %q differ only by case; rename one to avoid ambiguity", existing, name)
 		}
 		index[key] = name
+		credCaches[name] = &rest.CredentialsCache{}
 	}
 
 	var certFile, keyFile string
@@ -170,6 +173,7 @@ func NewApp(cfg *config.ESeries, o Options, logger *slog.Logger) (*App, error) {
 		keyAlg:       make(map[string]string),
 		httpClient:   httpClient,
 		systemIndex:  index,
+		credCaches:   credCaches,
 		certFile:     certFile,
 		keyFile:      keyFile,
 	}
@@ -818,10 +822,14 @@ func errorResult(err error) *mcp.CallToolResult {
 
 func (a *App) newClient(canonical string) *rest.Client {
 	poller := a.cfg.Pollers[canonical]
+	var client *rest.Client
 	if a.options.TestHTTPClient != nil {
-		return rest.NewWithClient(poller, a.options.TestHTTPClient)
+		client = rest.NewWithClient(poller, a.options.TestHTTPClient)
+	} else {
+		client = rest.New(poller)
 	}
-	return rest.New(poller)
+	client.UseCredentialsCache(a.credCaches[canonical])
+	return client
 }
 
 // getClient returns a client for the named storage system with its system identifier resolved.

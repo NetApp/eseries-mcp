@@ -48,6 +48,7 @@ type exchange struct {
 	body   string // expected request JSON, compared semantically; empty means no body. See matchJSON for placeholders.
 	status int    // response status, defaults to 200
 	resp   string // response JSON
+	bearer string // expected access token; empty means basic auth with contractUser and contractPassword
 }
 
 // fakeESeries serves a fixed script of exchanges in order and fails the test on any deviation.
@@ -112,7 +113,11 @@ func (f *fakeESeries) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e exchange) mismatch(r *http.Request, body []byte, caps *captures) string {
-	if user, pass, ok := r.BasicAuth(); !ok || user != contractUser || pass != contractPassword {
+	if e.bearer != "" {
+		if r.Header.Get("Authorization") != "Bearer "+e.bearer {
+			return "missing or wrong bearer token"
+		}
+	} else if user, pass, ok := r.BasicAuth(); !ok || user != contractUser || pass != contractPassword {
 		return "missing or wrong basic auth"
 	}
 	if !strings.HasPrefix(r.UserAgent(), "eseries-mcp/") {
@@ -224,6 +229,18 @@ func newMultiSystemSession(t *testing.T, scripts map[string][]exchange) *mcp.Cli
 // for the systems, for tools that iterate pollers in that order.
 func newOrderedSystemSession(t *testing.T, o Options, order []string, scripts map[string][]exchange) *mcp.ClientSession {
 	t.Helper()
+	return newConfiguredSession(t, o, order, scripts, nil)
+}
+
+// newPollerSession is newContractSession with a poller changed by configure, e.g. to authenticate
+// with a credentials_script.
+func newPollerSession(t *testing.T, configure func(*config.Poller), script []exchange) *mcp.ClientSession {
+	t.Helper()
+	return newConfiguredSession(t, Options{}, []string{contractSystem}, map[string][]exchange{contractSystem: script}, configure)
+}
+
+func newConfiguredSession(t *testing.T, o Options, order []string, scripts map[string][]exchange, configure func(*config.Poller)) *mcp.ClientSession {
+	t.Helper()
 
 	caps := &captures{values: make(map[string]any)}
 	pool := x509.NewCertPool()
@@ -235,6 +252,9 @@ func newOrderedSystemSession(t *testing.T, o Options, order []string, scripts ma
 		t.Cleanup(fake.assertDone)
 		pool.AddCert(ts.Certificate())
 		pollers[system] = &config.Poller{Name: system, Addr: ts.Listener.Addr().String(), Username: contractUser, Password: contractPassword}
+		if configure != nil {
+			configure(pollers[system])
+		}
 	}
 
 	// The App shares one HTTP client across storage systems, so it must trust every fake's certificate.

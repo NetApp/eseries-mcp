@@ -25,7 +25,7 @@ const apiRoot = "/devmgr/v2"
 type Client struct {
 	poller     *config.Poller
 	httpClient *http.Client
-	credCache  credentialsCache
+	credCache  *credentialsCache
 	initOnce   sync.Once
 	systemID   string
 }
@@ -76,6 +76,7 @@ func New(p *config.Poller) *Client {
 	return &Client{
 		poller:     p,
 		httpClient: nil,
+		credCache:  &credentialsCache{},
 	}
 }
 
@@ -84,7 +85,14 @@ func NewWithClient(p *config.Poller, aClient *http.Client) *Client {
 	return &Client{
 		poller:     p,
 		httpClient: aClient,
+		credCache:  &credentialsCache{},
 	}
+}
+
+// UseCredentialsCache makes the client share cache with the other clients of the same poller, so
+// the poller's credentials_script runs once per schedule instead of once per client.
+func (c *Client) UseCredentialsCache(cache *CredentialsCache) {
+	c.credCache = &cache.credentialsCache
 }
 
 // SetSystemID sets the storage system identifier used to build system-scoped paths.
