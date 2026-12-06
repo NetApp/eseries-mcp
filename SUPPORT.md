@@ -28,10 +28,9 @@ The fastest way to ask a question or discuss E-Series-MCP related topics is via 
 ## Discord
 
 1. [Join and review the community guidelines](https://discord.gg/NetApp)
-2. After you've joined the server, ask your question in the 
-   [#eseries-mcp](https://discord.com/channels/855068651522490400/1471250020010430557) channel.
+2. After you've joined the server, ask your question in the E-Series channel.
 
 ## Documentation
 
-* [E-Series-MCP Documentation](https://netapp.github.io/eseries-mcp/nightly/mcp/overview/)
+* [E-Series-MCP Documentation](https://netapp.github.io/eseries-mcp/nightly/)
 * [Contributing](CONTRIBUTING.md)
