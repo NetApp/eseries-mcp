@@ -29,7 +29,7 @@ pipeline {
         eseriesMcpPath = "eseries-mcp"
         ghcrESeriesMcpImage = "ghcr.io/netapp/eseries-mcp"
         ghcrESeriesMcpChartRepo = "oci://ghcr.io/netapp/charts"
-        USERNAME = "hardikl"
+        USERNAME = "ebarron"
         COMMIT_ID = sh(returnStdout: true, script: 'git rev-parse HEAD')
     }
 
