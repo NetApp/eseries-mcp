@@ -17,6 +17,8 @@ pipeline {
         booleanParam(name: 'OVERWRITE_DOCKER_LATEST_TAG', defaultValue: false, description: 'Also update latest when DOCKER_PUBLISH is enabled')
         booleanParam(name: 'CHART_PUBLISH', defaultValue: false, description: 'Publish the chart to GHCR')
         booleanParam(name: 'DOCS_PUBLISH', defaultValue: false, description: 'Publish the versioned docs to gh-pages')
+        string(name: 'GHCR_CREDENTIALS_ID', defaultValue: '', description: 'Jenkins username/password credential for enabled GHCR publishing')
+        string(name: 'DOCS_CREDENTIALS_ID', defaultValue: '', description: 'Jenkins Git credential for enabled docs publishing')
     }
 
     environment {
@@ -35,6 +37,12 @@ pipeline {
                     }
                     if (params.RUN_TEST && (!params.SMOKE_SYSTEM.trim() || !params.SMOKE_CONFIG_CREDENTIALS_ID.trim())) {
                         error('RUN_TEST requires SMOKE_SYSTEM and SMOKE_CONFIG_CREDENTIALS_ID')
+                    }
+                    if ((params.DOCKER_PUBLISH || params.CHART_PUBLISH) && !params.GHCR_CREDENTIALS_ID.trim()) {
+                        error('GHCR publishing requires GHCR_CREDENTIALS_ID')
+                    }
+                    if (params.DOCS_PUBLISH && !params.DOCS_CREDENTIALS_ID.trim()) {
+                        error('Docs publishing requires DOCS_CREDENTIALS_ID')
                     }
                     checkout(scmGit(
                         branches: [[name: env.CHANGE_BRANCH ?: params.BRANCH]],
@@ -86,7 +94,7 @@ pipeline {
         stage('Publish image') {
             when { expression { params.DOCKER_PUBLISH } }
             steps {
-                withCredentials([usernamePassword(credentialsId: env.GITHUB_CREDENTIALS_ID,
+                withCredentials([usernamePassword(credentialsId: params.GHCR_CREDENTIALS_ID,
                     usernameVariable: 'GHCR_USER', passwordVariable: 'GHCR_TOKEN')]) {
                     sh '''
                         set +x
@@ -108,7 +116,7 @@ pipeline {
         stage('Publish chart') {
             when { expression { params.CHART_PUBLISH } }
             steps {
-                withCredentials([usernamePassword(credentialsId: env.GITHUB_CREDENTIALS_ID,
+                withCredentials([usernamePassword(credentialsId: params.GHCR_CREDENTIALS_ID,
                     usernameVariable: 'GHCR_USER', passwordVariable: 'GHCR_TOKEN')]) {
                     sh '''
                         set +x
@@ -130,7 +138,7 @@ pipeline {
         stage('Publish docs') {
             when { expression { params.DOCS_PUBLISH } }
             steps {
-                withCredentials([gitUsernamePassword(credentialsId: env.GITHUB_CREDENTIALS_ID, gitToolName: 'Default')]) {
+                withCredentials([gitUsernamePassword(credentialsId: params.DOCS_CREDENTIALS_ID, gitToolName: 'Default')]) {
                     sh '''
                         set +x
                         set -eu

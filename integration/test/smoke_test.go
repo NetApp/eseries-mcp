@@ -72,9 +72,9 @@ type bearerTransport struct {
 }
 
 func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	copy := req.Clone(req.Context())
-	copy.Header.Set("Authorization", "Bearer "+b.token)
-	return http.DefaultTransport.RoundTrip(copy)
+	authenticated := req.Clone(req.Context())
+	authenticated.Header.Set("Authorization", "Bearer "+b.token)
+	return http.DefaultTransport.RoundTrip(authenticated)
 }
 
 func connectMCP(ctx context.Context, plan *smokePlan) (*mcp.ClientSession, error) {
