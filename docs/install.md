@@ -1,10 +1,67 @@
 # Installation
 
-Build E-Series-MCP from source as a Docker image or a Go binary. For Kubernetes, use the [Helm chart](helm.md) in this repository.
+Run the E-Series MCP server from a Docker container image. You can also build it from source.
+
+For Kubernetes deployments, use the Helm chart documented in [Deploy on Kubernetes with Helm](helm.md).
 
 ## Container Images
 
-The commands below use the locally built image `eseries-mcp:local`. The optional Jenkins publish job targets `ghcr.io/netapp/eseries-mcp:<version>`. It does not publish by default, so do not assume any tag is available. If your team has published an image, sign in to its registry if required and substitute the exact tag in the Docker commands.
+Use a published image tag your account can access:
+
+| Image | Description |
+|-------|-------------|
+| `ghcr.io/netapp/eseries-mcp:<published-tag>` | Registry destination for an image published by the optional Jenkins job. |
+
+!!! note "Image availability"
+
+    No pullable tag is currently verified. The Docker pull-and-run path requires a published image you can access. If you don't have one, [build the image from source](#building-from-source) and skip the pull.
+
+For a private package on GitHub Container Registry, sign in with your GitHub username and a personal access token (classic) with `read:packages` and access to the package:
+
+```bash
+docker login ghcr.io
+```
+
+Replace `YOUR_PUBLISHED_TAG` with an available tag and pull the image. Keep the same shell for the commands below.
+
+```bash
+ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp:YOUR_PUBLISHED_TAG
+docker pull "$ESERIES_MCP_IMAGE"
+```
+
+## MCP Client Integration
+
+To integrate the E-Series MCP server with an MCP client such as GitHub Copilot in VS Code, configure your `mcp.json` file to connect to the server.
+
+After pulling or building the image, create `eseries.yaml` as described in [Configuration File](#configuration-file). From the directory containing that file, start the E-Series MCP server:
+
+```bash
+docker run -d \
+  --name eseries-mcp-server \
+  -p 127.0.0.1:8083:8083 \
+  --mount "type=bind,source=$PWD/eseries.yaml,target=/opt/mcp/eseries.yaml,readonly" \
+  "$ESERIES_MCP_IMAGE" \
+  start --port 8083 --host 0.0.0.0 --read-only
+```
+
+In Docker, `--host 0.0.0.0` makes the server reachable through the published port. `127.0.0.1` in `-p` limits access to the Docker host. For write tools, omit `--read-only` and configure a SANtricity user with the required permissions.
+
+Then configure `.vscode/mcp.json` with the Streamable HTTP endpoint. With other MCP clients, use the same endpoint in the client's own configuration format.
+
+```json
+{
+  "servers": {
+    "eseries-mcp": {
+      "type": "http",
+      "url": "http://127.0.0.1:8083/"
+    }
+  }
+}
+```
+
+Before exposing the server to other machines, configure [MCP OAuth](mcp-oauth.md) and [HTTPS](prepare-eseries.md#serving-over-https-tls).
+
+Once connected, try “List all storage systems” from [Usage Examples](examples.md#storage-systems).
 
 ## Building from Source
 
@@ -16,14 +73,14 @@ The commands below use the locally built image `eseries-mcp:local`. The optional
 
 ### Clone the Repository
 
+Clone the `eseries-mcp` repository. Authenticate to GitHub first if the repository is private.
+
 ```bash
 git clone https://github.com/NetApp/eseries-mcp.git
 cd eseries-mcp
 ```
 
-Authenticate to GitHub first if the repository is private.
-
-### Build a Docker Image
+### Build Docker Image
 
 The `just docker-build` recipe builds a `linux/amd64` image and defaults to `eseries-mcp:latest`. To use the tag shown in this guide:
 
@@ -38,17 +95,32 @@ Alternatively, build for Docker's default platform directly from the repository 
 docker build --build-arg "GO_VERSION=$GO_VERSION" -t eseries-mcp:local .
 ```
 
-### Build a Go Binary
+### Running the Built Docker Image
+
+After building the image, set the shell variable to your local tag:
 
 ```bash
-go build -o eseries-mcp .
+ESERIES_MCP_IMAGE=eseries-mcp:local
 ```
 
-Run the binary from the repository root so it can find `conf/eseries_api_catalog.json`.
+Return to [MCP Client Integration](#mcp-client-integration) to start the server without pulling an image.
+
+??? note "Run a Go binary instead"
+
+    To run without Docker, place your [configuration file](#configuration-file) in the repository root and run these commands from that directory so the server can also find `conf/eseries_api_catalog.json`:
+
+    ```bash
+    go build -o eseries-mcp .
+    ./eseries-mcp start --port 8083 --read-only
+    ```
+
+    The binary binds to `localhost` when `--host` is omitted. Use the same `mcp.json` from [MCP Client Integration](#mcp-client-integration).
 
 ## Configuration File
 
-The server reads `eseries.yaml` from its working directory by default (`/opt/mcp` in the container). You can select a different path with `--config` or `ESERIES_MCP_CONFIG`.
+The server uses a YAML configuration file to identify the E-Series or EF-Series storage systems it can connect to. Before creating the file, [prepare the storage systems and their SANtricity credentials](prepare-eseries.md#user-permission-requirements).
+
+By default, the server reads `eseries.yaml` from its working directory (`/opt/mcp` in the container). You can select a different path with `--config` or `ESERIES_MCP_CONFIG`.
 
 Use [eseries-example.yaml](https://github.com/NetApp/eseries-mcp/blob/main/eseries-example.yaml) as a template, or save the example below as `eseries.yaml` and replace the example address and credentials. You can also use an existing [Harvest](https://github.com/NetApp/harvest) config: pollers are eligible only if they have `addr` and an E-Series collector (`Eseries`, `EseriesPerf`, or `EseriesMel`) after applying `Defaults`.
 
@@ -61,41 +133,9 @@ Pollers:
     password: "<SANTRICITY_PASSWORD>"
 ```
 
-See [Prepare E-Series Storage Systems](prepare-eseries.md) for role selection and TLS. Instead of storing a password in `eseries.yaml`, use a [credentials file](prepare-eseries.md#credentials-file) or a [credentials script](prepare-eseries.md#credentials-script). The script can return a password or a [SANtricity access token](prepare-eseries.md#access-tokens) (SANtricity OS 11.74 and later).
+Instead of storing a password in `eseries.yaml`, use a [credentials file](prepare-eseries.md#credentials-file) or a [credentials script](prepare-eseries.md#credentials-script). The script can return a password or a [SANtricity access token](prepare-eseries.md#access-tokens) (SANtricity OS 11.74 and later).
 
-## MCP Client Integration
-
-Start the server with the config mounted read-only and the published port bound to your local machine:
-
-```bash
-docker run -d \
-  --name eseries-mcp-server \
-  -p 127.0.0.1:8083:8083 \
-  --mount "type=bind,source=$PWD/eseries.yaml,target=/opt/mcp/eseries.yaml,readonly" \
-  eseries-mcp:local \
-  start --port 8083 --host 0.0.0.0 --read-only
-```
-
-`--host 0.0.0.0` makes the server reachable through Docker's published port; `127.0.0.1` in `-p` limits access on the host. If you're running the binary directly, omit `--host` to use its `localhost` default:
-
-```bash
-./eseries-mcp start --port 8083 --read-only
-```
-
-For GitHub Copilot in VS Code, put this Streamable HTTP endpoint in `.vscode/mcp.json`. With other MCP clients, use the same endpoint in the client's own configuration format.
-
-```json
-{
-  "servers": {
-    "eseries-mcp": {
-      "type": "http",
-      "url": "http://127.0.0.1:8083/"
-    }
-  }
-}
-```
-
-For write tools, omit `--read-only` and configure a SANtricity user with the required permissions. Before exposing the server to other machines, configure [MCP OAuth](mcp-oauth.md) and [HTTPS](prepare-eseries.md#serving-over-https-tls).
+The `--mount` option in [MCP Client Integration](#mcp-client-integration) makes this file available at `/opt/mcp/eseries.yaml` in the container. Mount any separate credential files or scripts at the paths the server will use inside the container.
 
 ## Logs
 
@@ -110,7 +150,7 @@ docker logs eseries-mcp-server
 For complete configuration options and environment variables, run:
 
 ```bash
-docker run --rm eseries-mcp:local start --help
+docker run --rm "$ESERIES_MCP_IMAGE" start --help
 ```
 
 | Flag | Environment Variable | Description |
@@ -129,7 +169,7 @@ Use the config file for authentication; see [MCP OAuth](mcp-oauth.md) and [stora
 ## Checking the Version
 
 ```bash
-docker run --rm eseries-mcp:local --version
+docker run --rm "$ESERIES_MCP_IMAGE" --version
 ```
 
 Or if the container is already running:

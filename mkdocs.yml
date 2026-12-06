@@ -46,7 +46,7 @@ extra:
     - icon: fontawesome/brands/discord
       link: https://github.com/NetApp/eseries-mcp/blob/main/SUPPORT.md#getting-help
     - icon: fontawesome/brands/github
-      link: https://github.com/NetApp/eseries-mcp/discussions
+      link: https://github.com/NetApp/eseries-mcp
 
 markdown_extensions:
   - admonition

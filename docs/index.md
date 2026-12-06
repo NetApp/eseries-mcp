@@ -1,6 +1,8 @@
 # E-Series Model Context Protocol Server
 
-E-Series-MCP gives Model Context Protocol (MCP) clients access to NetApp E-Series and EF-Series storage systems. Use the same server to inspect multiple systems and manage storage pools, volumes, hosts, host groups, volume mappings, and snapshots.
+The E-Series Model Context Protocol (MCP) server gives clients such as GitHub Copilot in VS Code access to your NetApp E-Series and EF-Series storage systems. Use it to automate self-service provisioning and lifecycle management.
+
+It supports multi-system management, storage pool and volume lifecycle operations, hosts and host groups, volume mappings, and snapshots.
 
 :star2: Use Cases
 
@@ -8,10 +10,12 @@ E-Series-MCP gives Model Context Protocol (MCP) clients access to NetApp E-Serie
 - **Self-Service Provisioning**: Create volumes and map them to hosts.
 - **Data Protection**: Manage snapshot groups and snapshot images.
 - **Multi-System Management**: Manage multiple storage systems through one MCP endpoint.
+- **Custom Workflows**: Combine storage tools into workflows that fit your environment.
 
 ## What is MCP?
 
-The [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro) (MCP) is an open standard that lets clients such as VS Code expose external data and tools to AI assistants. E-Series-MCP provides storage management tools so you can ask questions or request changes in natural language.
+The [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro) (MCP) is an open standard that enables interactions between MCP clients and external data sources.
+E-Series-MCP provides tools to query and provision storage so you can ask questions or request changes in natural language.
 
 ## What You Can Ask
 
@@ -28,17 +32,15 @@ See the [usage examples](examples.md) for sample prompts and expected responses.
 
 ## Architecture
 
-MCP clients connect over Streamable HTTP. The server uses a named poller in `eseries.yaml` for each storage system, so clients supply a `system_name`, not array credentials, when calling a tool.
-
-The server connects to the SANtricity Web Services API embedded in each storage system's controllers (`https://<controller>:8443/devmgr/v2`). [MCP client authentication](mcp-oauth.md) and [storage system authentication](prepare-eseries.md#authentication) are configured separately.
+MCP clients connect to one E-Series MCP server over Streamable HTTP. The server reads controller addresses and credential settings from named pollers in `eseries.yaml`. When a client calls a tool with a `system_name`, the server selects the matching poller and calls the SANtricity Web Services API embedded in that storage system's controller (`https://<controller>:8443/devmgr/v2`). Clients do not supply array credentials.
 
 ```mermaid
 graph LR
-    A[MCP Client] --> B[E-Series MCP Server]
-    B --> C[E-Series System 1]
-    B --> D[E-Series System 2]
-    B --> E[EF-Series System 3]
-    B --> F[Storage System ...]
+    client["MCP Client<br/>GitHub Copilot in VS Code"] -->|Streamable HTTP| server["E-Series MCP Server"]
+    config["eseries.yaml<br/>Named pollers and credentials"] -.-> server
+    server -->|HTTPS| array1["E-Series System 1<br/>SANtricity Embedded API"]
+    server -->|HTTPS| array2["E-Series System 2<br/>SANtricity Embedded API"]
+    server -->|HTTPS| array3["EF-Series System 3<br/>SANtricity Embedded API"]
 ```
 
 ## Prerequisites
@@ -49,6 +51,6 @@ graph LR
 
 ## Next Steps
 
-- [Prepare E-Series Storage Systems](prepare-eseries.md)
 - [Install the MCP Server](install.md)
+- [Configure Environment Variables](install.md#configuration)
 - Try the [Usage Examples](examples.md)

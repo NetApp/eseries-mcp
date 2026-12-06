@@ -2,7 +2,9 @@
 
 > E-Series-MCP is NetApp's Model Context Protocol server for E-Series and EF-Series.
 
-E-Series-MCP connects MCP clients such as GitHub Copilot in VS Code to the SANtricity Web Services API on your storage controllers. Use one server to inspect multiple storage systems and manage storage pools, volumes, hosts, host groups, mappings, and snapshots.
+The E-Series Model Context Protocol (MCP) server gives clients such as GitHub Copilot in VS Code access to your NetApp E-Series and EF-Series storage systems. Use it to automate self-service provisioning and lifecycle management.
+
+It supports multi-system management, storage pool and volume lifecycle operations, hosts and host groups, volume mappings, and snapshots through the embedded SANtricity Web Services API.
 
 :star2: Use Cases
 
@@ -10,24 +12,19 @@ E-Series-MCP connects MCP clients such as GitHub Copilot in VS Code to the SANtr
 - **Self-Service Provisioning**: Create volumes and map them to hosts.
 - **Data Protection**: Manage snapshot groups and snapshot images.
 - **Multi-System Management**: Manage multiple storage systems through one MCP endpoint.
+- **Custom Workflows**: Combine storage tools into workflows that fit your environment.
 
-E-Series-MCP is written in Go and licensed under the [Apache License 2.0](LICENSE).
+E-Series-MCP is open source, built with Go, and licensed under the [Apache License 2.0](LICENSE).
 
-## Quick Start
+To get started, check out our [documentation](docs/index.md) and install E-Series-MCP.
 
-1. [Prepare a storage system](docs/prepare-eseries.md) and create an `eseries.yaml` with its management address and credentials.
-2. [Build and start the MCP server](docs/install.md), or [deploy with Helm](docs/helm.md). Use `--read-only` if you only need discovery and queries.
-3. [Connect your MCP client](docs/install.md#mcp-client-integration) and try “List all storage systems.”
+# Community
 
-## Community
+See [Getting Help](SUPPORT.md#getting-help) for NetApp Discord and the project's issue tracker. :wave:
 
-See [Getting Help](SUPPORT.md#getting-help) for NetApp Discord and GitHub Discussions. :wave:
+# Documentation
 
-## Documentation
-
-:closed_book: [Overview](docs/index.md) · [MCP Tools](docs/tools.md) · [Usage Examples](docs/examples.md)
-
-With [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/) installed, run `just docs` from the repository root to preview the documentation site locally.
+:closed_book: [E-Series-MCP documentation](docs/index.md) · [Architecture](docs/index.md#architecture)
 
 ---
 
