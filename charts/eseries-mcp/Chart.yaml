@@ -1,0 +1,18 @@
+apiVersion: v2
+name: eseries-mcp
+description: A Helm chart for deploying the E-Series MCP Server on Kubernetes
+type: application
+version: 1.0.0
+appVersion: "nightly"
+home: https://github.com/NetApp/eseries-mcp
+sources:
+  - https://github.com/NetApp/eseries-mcp
+keywords:
+  - netapp
+  - eseries
+  - mcp
+  - model-context-protocol
+  - storage
+maintainers:
+  - name: NetApp
+    url: https://github.com/NetApp
