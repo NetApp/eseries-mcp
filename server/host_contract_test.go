@@ -61,7 +61,7 @@ func TestHostContract(t *testing.T) {
 			name:     "create host with invalid IQN is rejected without calling E-Series",
 			tool:     "create_host",
 			args:     args("host_name", "mcptest_host", "ports", []any{map[string]any{"type": "iscsi", "port": "host1"}}),
-			wantText: `invalid iSCSI initiator name "host1": must start with iqn. or eui.`,
+			wantText: `invalid iSCSI initiator name "host1": must start with iqn. or eui`,
 			wantErr:  true,
 		},
 		{

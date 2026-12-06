@@ -644,8 +644,8 @@ const systemPrefix = "/storage-systems/"
 func normalizePath(path string) (string, string) {
 	path, query, _ := strings.Cut(path, "?")
 	path = strings.TrimPrefix(path, "/devmgr/v2")
-	if rest, ok := strings.CutPrefix(path, systemPrefix); ok {
-		_, after, found := strings.Cut(rest, "/")
+	if tail, ok := strings.CutPrefix(path, systemPrefix); ok {
+		_, after, found := strings.Cut(tail, "/")
 		if found {
 			path = "/" + after
 		} else {

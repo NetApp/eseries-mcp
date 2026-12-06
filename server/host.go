@@ -223,11 +223,11 @@ func newHostPorts(in []tool.HostPort) ([]eseries.HostPortCreate, error) {
 		case "iscsi":
 			lower := strings.ToLower(id)
 			if !strings.HasPrefix(lower, "iqn.") && !strings.HasPrefix(lower, "eui.") {
-				return nil, fmt.Errorf("invalid iSCSI initiator name %q: must start with iqn. or eui.", id)
+				return nil, fmt.Errorf("invalid iSCSI initiator name %q: must start with iqn. or eui", id)
 			}
 		case "nvmeof":
 			if !strings.HasPrefix(strings.ToLower(id), "nqn.") {
-				return nil, fmt.Errorf("invalid NVMe host NQN %q: must start with nqn.", id)
+				return nil, fmt.Errorf("invalid NVMe host NQN %q: must start with nqn", id)
 			}
 		case "fc", "sas":
 			id = eseries.NormalizePortID(id)
