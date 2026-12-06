@@ -107,15 +107,31 @@ func TestStoragePoolContract(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name: "delete storage pool keeps volumes by default",
+			name: "delete empty storage pool",
 			tool: "modify_storage_pool",
 			args: args("pool_name", "mcptest_pool", "operation", "delete"),
 			eseries: []exchange{
 				systemsGET(),
 				list("/storage-pools", poolsResp),
+				list("/volumes", `[{"id":"v9","label":"other","volumeGroupRef":"pool-2"}]`),
+				list("/thin-volumes", `[]`),
 				{method: http.MethodDelete, path: sysPath + "/storage-pools/pool-1?delete-volumes=false", status: http.StatusNoContent},
 			},
 			wantText: "storage pool deleted successfully",
+		},
+		{
+			// The storage system deletes a pool's volumes even with delete-volumes=false.
+			name: "delete storage pool with volumes is refused",
+			tool: "modify_storage_pool",
+			args: args("pool_name", "mcptest_pool", "operation", "delete"),
+			eseries: []exchange{
+				systemsGET(),
+				list("/storage-pools", poolsResp),
+				list("/volumes", `[{"id":"vol-1","label":"mcptest_vol","volumeGroupRef":"pool-1"}]`),
+				list("/thin-volumes", `[{"id":"tv-1","label":"mcptest_thin","volumeGroupRef":"pool-1"}]`),
+			},
+			wantText: "storage pool=mcptest_pool has 2 volumes; delete them first or set delete_volumes",
+			wantErr:  true,
 		},
 		{
 			name: "delete storage pool with its volumes",

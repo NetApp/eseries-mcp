@@ -32,10 +32,10 @@ const ListSystems = `List all E-Series storage systems registered in the server 
 USE THIS FIRST: Always call this before any other tool to discover valid system names.`
 
 const CreateStoragePool = `Create a storage pool on a storage system by system name: a volume group (raid0, raid1, raid5, raid6) or a Dynamic Disk Pool (ddp). Give either drive_ids or drive_count; with drive_count the storage system picks the recommended unassigned drives. A Dynamic Disk Pool needs at least 11 drives.`
-const ModifyStoragePool = `Rename or delete a storage pool (volume group or Dynamic Disk Pool) on a storage system by system name. Deleting a pool that still has volumes fails unless delete_volumes is set.`
+const ModifyStoragePool = `Rename or delete a storage pool (volume group or Dynamic Disk Pool) on a storage system by system name. Deleting a pool that still has volumes or thin volumes is refused unless delete_volumes is set, which deletes them with the pool.`
 
 const CreateVolume = `Create a volume in a storage pool on a storage system by system name. Hosts see E-Series volumes as LUNs once they are mapped with create_volume_mapping.`
-const ModifyVolume = `Update or delete a volume on a storage system by system name. Update renames the volume or expands it to a larger size. Deleting a mapped volume fails unless allow_delete_while_mapped is set.`
+const ModifyVolume = `Update or delete a volume on a storage system by system name. Update renames the volume or expands it to a larger size. Expansion runs in the background and is refused while the volume is still initializing. Deleting a mapped volume fails unless allow_delete_while_mapped is set.`
 
 const CreateHost = `Create a host on a storage system by system name, optionally with its host ports (iSCSI IQNs, FC WWPNs, NVMe-oF host NQNs, IB GUIDs or SAS addresses) and host group.`
 const ModifyHost = `Update or delete a host on a storage system by system name. Update renames the host, changes its host type, or moves it into or out of a host group. Use add_host_port and remove_host_port to change its ports.`
