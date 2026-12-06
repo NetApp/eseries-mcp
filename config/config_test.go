@@ -402,10 +402,10 @@ Pollers:
     use_insecure_tls: true
     username: admin
     enabled: false
-  A250-41-42-43:
+  other-01:
     debug: false
     port: 12001
-    addr: 10.195.15.41
+    addr: 192.0.2.41
     collectors:
     - Rest
     - RestPerf
@@ -430,10 +430,10 @@ Pollers:
     use_insecure_tls: true
     username: admin
     enabled: true
-  rtp-sa-asa01:
+  other-02:
     debug: true
     port: 12003
-    addr: 10.62.218.27
+    addr: 192.0.2.27
     collectors:
     - Rest
     - RestPerf
@@ -443,11 +443,11 @@ Pollers:
     datacenter: asa
     password: placeholder
     use_insecure_tls: true
-    username: harvest-team
+    username: admin
     enabled: false
     api: Rest
-  inherits-ontap:
-    addr: 10.193.48.154
+  no-collectors:
+    addr: 192.0.2.154
   unix:
     debug: false
     port: 12000
@@ -466,7 +466,7 @@ Pollers:
 	// Harvest's Prometheus exporter port, not the storage system's port, so it is ignored.
 	assert.Equal(t, cfg.PollersOrdered, []string{"192.0.2.61", "netapp_01"})
 	assert.Equal(t, len(cfg.Pollers), 2)
-	assert.Equal(t, skippedNames(cfg), []string{"A250-41-42-43", "inherits-ontap", "rtp-sa-asa01", "unix"})
+	assert.Equal(t, skippedNames(cfg), []string{"no-collectors", "other-01", "other-02", "unix"})
 	assert.Equal(t, cfg.Pollers["netapp_01"].HostPort(), "192.0.2.9:8443")
 }
 
@@ -491,7 +491,7 @@ Pollers:
 	assert.Equal(t, len(cfg.Skipped), 0)
 }
 
-// Harvest treats a poller without collectors as ONTAP, so it is not an E-Series poller.
+// A poller without collectors has no E-Series collector, so it is skipped.
 func TestReadConfig_NoCollectorsSkipsPollers(t *testing.T) {
 	yamlContent := `
 Defaults:

@@ -32,7 +32,7 @@ The E-Series-MCP server uses a configuration file to store storage system connec
 
 Below is an example `eseries.yaml` configuration file for two storage systems, `ef600` and `e4000`.
 If you use Harvest, this file shares the same format as the `harvest.yml`, so you can use your `harvest.yml` with E-Series-MCP.
-Only pollers with an E-Series collector (`Eseries`, `EseriesPerf` or `EseriesMel`) are used; other pollers, and pollers without collectors, which Harvest treats as ONTAP, are skipped.
+Only pollers with an E-Series collector (`Eseries`, `EseriesPerf` or `EseriesMel`) are used; pollers without one, including pollers with no collectors, are skipped.
 
 ```yaml
 Defaults:
@@ -42,14 +42,14 @@ Defaults:
 
 Pollers:
   ef600:
-    addr: 10.193.48.11
+    addr: 192.0.2.11
     use_insecure_tls: true
     username: storage
     credentials_script:
       path: /path/to/credentials_script
       schedule: always
   e4000:
-    addr: 10.195.15.41
+    addr: 192.0.2.41
     use_insecure_tls: true
     username: storage
     password: password
@@ -78,7 +78,7 @@ Tls:
 
 Pollers:
   sar:
-    addr: 10.193.48.11
+    addr: 192.0.2.11
     use_insecure_tls: true
     username: admin
     password: password

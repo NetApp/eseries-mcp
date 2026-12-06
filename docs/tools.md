@@ -12,6 +12,24 @@ To run without mcp-session-id header validation (e.g. behind proxies that strip 
 
 To respond with `application/json` instead of `text/event-stream` (e.g. behind gateways that do not relay SSE/chunked responses), use the `--json-response` flag. See the [configuration documentation](install.md#configuration) for more details.
 
+## Create and modify tools
+
+Each kind of object has one `create_*` tool and one `modify_*` tool, which keeps the tool list small:
+
+- `create_*` creates an object.
+- `modify_*` takes an `operation` parameter. `operation: update` changes the object with the fields in the tool's update object, e.g. `volume_update` for `modify_volume`; `operation: delete` deletes it. The object is named by the same parameter in both cases, e.g. `volume_name`.
+
+For example, renaming a volume and deleting it are both `modify_volume` calls:
+
+```json
+{"system_name": "ef600", "volume_name": "vol1", "operation": "update", "volume_update": {"new_volume_name": "vol2"}}
+{"system_name": "ef600", "volume_name": "vol2", "operation": "delete"}
+```
+
+Volume mappings, host ports and snapshot images have nothing to update, so they have separate create and delete tools instead: `create_volume_mapping`/`delete_volume_mapping`, `add_host_port`/`remove_host_port` and `create_snapshot`/`delete_snapshot`.
+
+## Storage systems and names
+
 Every tool that works on a storage system takes `system_name`, the name of a poller in `eseries.yaml`. Names are matched case-insensitively. Objects are always addressed by name (their SANtricity user label), never by id; the server looks up the id.
 
 ## API Discovery
@@ -61,43 +79,21 @@ Every tool that works on a storage system takes `system_name`, the name of a pol
 
 # Design
 
-E-Series-MCP follows the layout and conventions of [ONTAP-MCP](https://github.com/NetApp/ontap-mcp): the same configuration file format (Harvest pollers), authentication options (password, `credentials_file`, `credentials_script`), MCP OAuth, TLS, read-only, stateless and JSON-response modes, tool annotations, per-system write locking, API catalog tools and contract tests. This section records where and why it differs.
-
 ## Target API
 
-The server talks to the SANtricity Web Services API embedded in each controller, at `https://<addr>:8443/devmgr/v2/storage-systems/<id>/...`, with HTTP basic authentication. The system id is discovered with `GET /devmgr/v2/storage-systems`, which returns exactly one storage system on an embedded API, and cached for 24 hours. Pointing `addr` at a Web Services Proxy, which manages several storage systems, is rejected with an error. Port 8443 is used when `addr` has no port, as Harvest does.
+The server talks to the SANtricity Web Services API embedded in each controller, at `https://<addr>:8443/devmgr/v2/storage-systems/<id>/...`, with HTTP basic authentication or an access token (see [credentials script](prepare-eseries.md#credentials-script)). The system id is discovered with `GET /devmgr/v2/storage-systems`, which returns exactly one storage system on an embedded API, and cached for 24 hours. Pointing `addr` at a Web Services Proxy, which manages several storage systems, is rejected with an error. Port 8443 is used when `addr` has no port.
 
 ## Configuration
 
-`eseries.yaml` is a Harvest configuration file. Only pollers with an E-Series collector (`Eseries`, `EseriesPerf` or `EseriesMel`) are used. Harvest treats a poller without collectors as ONTAP, so such a poller is skipped too. A Harvest configuration with both ONTAP and E-Series pollers can therefore be shared between ONTAP-MCP and E-Series-MCP.
+`eseries.yaml` uses the Harvest configuration format, so an existing `harvest.yml` can be used as is. Only pollers with an E-Series collector (`Eseries`, `EseriesPerf` or `EseriesMel`) are used; pollers without one, including pollers with no collectors, are skipped.
 
-## Tool names
-
-Tool names use E-Series terms. The table maps each tool to the closest ONTAP-MCP tool.
-
-| E-Series-MCP | ONTAP-MCP |
-|---|---|
-| `list_registered_systems` | `list_registered_clusters` |
-| `eseries_get` | `ontap_get` |
-| `list_eseries_endpoints`, `search_eseries_endpoints`, `describe_eseries_endpoint` | `list_ontap_endpoints`, `search_ontap_endpoints`, `describe_ontap_endpoint` |
-| `create_storage_pool`, `modify_storage_pool` | none (ONTAP-MCP does not manage aggregates) |
-| `create_volume`, `modify_volume` | `create_lun`, `modify_lun` (an E-Series volume is a LUN) |
-| `create_host`, `modify_host` | `create_igroup`, `modify_igroup` (one host per initiator set) |
-| `create_host_group`, `modify_host_group` | none (closest: an igroup shared by several hosts) |
-| `add_host_port`, `remove_host_port` | `add_igroup_initiator`, `remove_igroup_initiator` |
-| `create_volume_mapping`, `delete_volume_mapping` | `create_lun_map`, `delete_lun_map` |
-| `create_snapshot_group`, `modify_snapshot_group` | none (closest: snapshot policies) |
-| `create_snapshot`, `delete_snapshot` | `create_snapshot`, `delete_snapshot` |
-
-Update and delete of an object are a single `modify_*` tool with `operation: update` or `operation: delete`, the multiplex convention of ONTAP-MCP. ONTAP-MCP's legacy `update_*`/`delete_*` tools and its `--tool-mode` flag exist for backward compatibility, which a new server does not need, so they are not provided. Mapping, host port, and snapshot image tools keep separate create and delete tools, like ONTAP-MCP's `create_lun_map`/`delete_lun_map`, because these objects have nothing to update.
-
-## Differences from ONTAP-MCP
+## Behavior
 
 - **No pagination, field selection or server-side filters.** The embedded API returns whole collections. Lookups by name fetch the collection and match the label; a label that matches more than one object is reported as ambiguous rather than guessed. `eseries_get` applies `fields`, `match` and `max_records` itself.
-- **No asynchronous jobs.** E-Series write requests complete synchronously, so there is no job polling.
-- **No version gating.** ONTAP-MCP filters catalog fields by ONTAP version. The E-Series catalog is generated from the Swagger document of one Web Services version and is not filtered, so the `go-version` dependency is not vendored.
-- **No usage tag.** On first contact, ONTAP-MCP sends a GET with an `ontapMcpTag` (OS, hashed hostname and version) that ONTAP records. The E-Series API has no equivalent, so E-Series-MCP sends no such request.
-- **Errors.** E-Series errors are reported as `message: <errorMessage> code: <retcode>`, the same form as ONTAP-MCP's `message: ... code: ...`. When a path does not exist, `eseries_get` suggests similar catalog paths.
+- **No asynchronous jobs.** E-Series write requests complete synchronously, so there is no job polling. Volume expansion and pool initialization continue in the background on the storage system.
+- **One catalog version.** The API catalog is generated from the Swagger document of one Web Services version and is not filtered by the version of each storage system.
+- **No usage reporting.** E-Series-MCP sends nothing to the storage system other than the requests needed for each tool.
+- **Errors.** E-Series errors are reported as `message: <errorMessage> code: <retcode>`. When the storage system returns no retcode, the HTTP status is used as the code. When a path does not exist, `eseries_get` suggests similar catalog paths.
 - **Names.** SANtricity labels allow letters, digits, `_`, `-` and `#`, up to 30 characters. Tools validate names before calling the storage system.
 
 ## API catalog

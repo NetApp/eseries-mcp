@@ -51,9 +51,8 @@ func ReadConfig(path string) (*ESeries, error) {
 		}
 	}
 
-	// Drop non-E-Series pollers (ONTAP, Unix, StorageGRID, ...) and pollers
-	// with no addr. Runs after applyDefaults so values inherited from Defaults
-	// count.
+	// Drop pollers without an E-Series collector and pollers with no addr. Runs
+	// after applyDefaults so values inherited from Defaults count.
 	cfg.Skipped = make(map[string]string)
 	for name, poller := range cfg.Pollers {
 		switch {
@@ -90,8 +89,7 @@ var eseriesCollectors = map[string]struct{}{
 }
 
 // IsESeries reports whether the poller targets E-Series: at least one of its
-// collectors is an E-Series collector. Harvest treats a poller without
-// collectors as ONTAP, so such a poller is not E-Series.
+// collectors is an E-Series collector. A poller without collectors is not E-Series.
 func (p *Poller) IsESeries() bool {
 	for _, c := range p.Collectors {
 		if _, ok := eseriesCollectors[c]; ok {

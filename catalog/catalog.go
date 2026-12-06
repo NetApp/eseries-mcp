@@ -158,7 +158,7 @@ func (c APICatalog) SuggestPaths(path string, limit int) []string {
 	return out
 }
 
-// wordAliases maps SANtricity System Manager terms to the words used in REST paths, so a search
+// wordAliases maps common storage terms to the words used in E-Series REST paths, so a search
 // for "lun" finds volumes.
 var wordAliases = map[string]string{
 	"lun":         "volumes",
