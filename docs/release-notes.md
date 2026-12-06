@@ -1,0 +1,2 @@
+- [Changelog](https://github.com/NetApp/eseries-mcp/blob/main/CHANGELOG.md)
+- [Releases](https://github.com/NetApp/eseries-mcp/releases)

@@ -1,0 +1,1 @@
+[E-Series MCP's License](https://github.com/NetApp/eseries-mcp/blob/main/LICENSE)
