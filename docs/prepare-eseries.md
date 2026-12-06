@@ -143,9 +143,9 @@ This allows you to choose the best approach for your security requirements.
 
 When multiple authentication methods are configured for a storage system, the E-Series-MCP server will resolve them in the following priority order:
 
-1. **Static Credentials**: If static credentials are defined directly in the `eseries.yaml` file, they will be used.
-2. **Credentials Script**: If a credentials script is defined, the server will execute the script to retrieve credentials.
-3. **Credentials File**: If a credentials file is specified, the server will read credentials from the file.
+1. **Credentials Script**: If a credentials script is defined, the server will execute the script to retrieve credentials.
+2. **Credentials File**: If a credentials file is specified, the server will read credentials from the file.
+3. **Static Credentials**: Otherwise, the `username` and `password` defined directly in the `eseries.yaml` file are used.
 
 If no authentication method is configured, the server will not be able to connect to the storage system and will log an error.
  
@@ -212,8 +212,9 @@ If only the `password` is provided, E-Series-MCP will use the `username` from th
 If your username or password contains spaces, `#`, or other characters with special meaning in YAML, make sure you quote the value like so:
 `password: "my password with spaces"`
 
-If the script outputs a YAML object containing an `authToken`, E-Series-MCP will use this `authToken` when communicating with the storage system. Use this only with storage systems that accept bearer tokens.
+If the script outputs a YAML object containing an `authToken`, E-Series-MCP will use this `authToken` when communicating with the storage system.
 E-Series-MCP will include the `authToken` in the HTTP request's authorization header using the Bearer authentication scheme.
+On E-Series, the `authToken` is a SANtricity access token; see [Access tokens](#access-tokens).
 
    ```yaml
    authToken: eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJEcEVkRmgyODlaTXpYR25OekFvaWhTZ0FaUnBtVlVZSDJ3R3dXb0VIWVE0In0.eyJleHAiOjE3MjE4Mj
@@ -228,7 +229,7 @@ Below are the options for the `credentials_script` section:
 | parameter | type                    | description                                                                                                                                                                  | default |
 |-----------|-------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|
 | path      | string                  | Absolute path to the script that takes two arguments: `addr` and `username`, in that order.                                                                                  |         |
-| schedule  | go duration or `always` | Schedule for calling the authentication script. If set to `always`, the script is called every time a password is requested; otherwise, the previously cached value is used. | 24h     |
+| schedule  | go duration or `always` | Schedule for calling the authentication script. If set to `always`, the script is called for every request to the storage system; otherwise, the script's previous output is reused until the schedule elapses. The output is kept in memory per storage system and never written to disk. | 24h     |
 | timeout   | go duration             | Maximum time E-Series-MCP will wait for the script to finish before terminating it and its descendants.                                                                         | 10s     |
 
 ### Example
@@ -261,13 +262,57 @@ EOF
 `get_credentials` that outputs authToken in YAML format:
 ```bash
 #!/bin/bash
-# script requests an access token from the authorization server
-# authorization returns an access token to the script
-# script writes the YAML formatted authToken like so:
+# The access token was created in SANtricity System Manager and saved to a file only
+# the user that runs E-Series-MCP can read.
 cat << EOF
-authToken: $authToken
+authToken: $(cat /secure/array1.token)
 EOF
 ```
+
+## Access tokens
+
+SANtricity OS 11.74 and later can authenticate REST API requests with an access token instead of a username and password. An access token belongs to a local or directory (LDAP) user, has that user's permissions, and expires after a set duration. On storage systems with SAML enabled, the REST API does not accept usernames and passwords, so an access token is the only way E-Series-MCP can log in.
+
+E-Series-MCP uses access tokens through a [credentials script](#credentials-script) that prints `authToken: <token>`. E-Series-MCP sends it as `Authorization: Bearer <token>`, keeps it in memory, and runs the script again when the `schedule` elapses. E-Series-MCP never creates, stores, or revokes access tokens itself.
+
+To use access tokens:
+
+1. Check that the storage system accepts access tokens. This read-only request returns a `maxDuration` greater than 0 when they are enabled:
+
+    ```bash
+    curl -k -u monitor:<password> https://<controller>:8443/devmgr/v2/access-token/settings
+    ```
+
+2. If `maxDuration` is 0, an administrator enables access tokens in SANtricity System Manager: **Settings > Access Management > Access Tokens > View/Edit Access Token Settings**, and selects **Enable access tokens**.
+3. Log in to System Manager as the user E-Series-MCP should act as, select **Create Access Token**, choose how long it is valid, and copy or download the token. System Manager shows it only once.
+4. Make the token available to the credentials script, e.g. in a file only the E-Series-MCP user can read, and set `schedule` shorter than the time until you replace the token, so a replaced token is picked up.
+
+A script can also create a token itself with `POST /devmgr/v2/access-token` and a body of `{"duration": <seconds>}`. That request must authenticate with a username and password; a request authenticated with an access token cannot create another one. The storage system may shorten the duration to its `maxDuration`. Set `schedule` shorter than the duration:
+
+```bash
+#!/bin/bash
+# $1 is addr (without a port) and $2 is username. Creates a token that is valid for one hour.
+token=$(curl -sk -u "$2:$(cat /secure/array1.password)" -H 'Content-Type: application/json' \
+  -d '{"duration": 3600}' "https://$1:8443/devmgr/v2/access-token" | jq -r .accessToken)
+echo "authToken: $token"
+```
+
+```yaml
+Pollers:
+  array1:
+    addr: 192.0.2.11
+    username: storage
+    credentials_script:
+      path: ./create_token
+      schedule: 50m
+```
+
+Limitations:
+
+* Access tokens require SANtricity OS 11.74 or later. Older storage systems accept only usernames and passwords.
+* The embedded Web Services API has no OAuth 2.0 or OpenID Connect token endpoint, so tokens from an external identity provider are not accepted; only SANtricity access tokens are.
+* A token cannot be refreshed. When it expires, requests fail with HTTP 401 until the script returns a new token, so keep `schedule` shorter than the token's lifetime.
+* Turning off **Enable access tokens** stops all tokens from working, and **Revoke All Access Tokens** invalidates every token on the storage system. Individual tokens cannot be revoked.
 
 ### Troubleshooting
 

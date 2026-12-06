@@ -81,7 +81,7 @@ Every tool that works on a storage system takes `system_name`, the name of a pol
 
 ## Target API
 
-The server talks to the SANtricity Web Services API embedded in each controller, at `https://<addr>:8443/devmgr/v2/storage-systems/<id>/...`, with HTTP basic authentication or an access token (see [credentials script](prepare-eseries.md#credentials-script)). The system id is discovered with `GET /devmgr/v2/storage-systems`, which returns exactly one storage system on an embedded API, and cached for 24 hours. Pointing `addr` at a Web Services Proxy, which manages several storage systems, is rejected with an error. Port 8443 is used when `addr` has no port.
+The server talks to the SANtricity Web Services API embedded in each controller, at `https://<addr>:8443/devmgr/v2/storage-systems/<id>/...`, with HTTP basic authentication or a SANtricity access token (see [Access tokens](prepare-eseries.md#access-tokens)). The system id is discovered with `GET /devmgr/v2/storage-systems`, which returns exactly one storage system on an embedded API, and cached for 24 hours. Pointing `addr` at a Web Services Proxy, which manages several storage systems, is rejected with an error. Port 8443 is used when `addr` has no port.
 
 ## Configuration
 

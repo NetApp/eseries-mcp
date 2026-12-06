@@ -103,6 +103,8 @@ Pollers:
     use_insecure_tls: true
 ```
 
+Instead of a password in the config file, a poller can use a `credentials_file`, or a `credentials_script` that returns a password or a SANtricity access token (SANtricity OS 11.74 and later), which is sent as a bearer token. See [Authentication](prepare-eseries.md#authentication) and [Access tokens](prepare-eseries.md#access-tokens).
+
 Mount it into the container using `-v`:
 
 ```bash

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Example credentials script for eseries-mcp
 # This script receives the storage system address as $1 and optionally the username as $2
-# It must output YAML to stdout with password (required) and optionally username or authToken
+# It must output YAML to stdout with a password or an authToken, and optionally a username
 
 # Arguments:
 SYSTEM_ADDR="$1"
@@ -14,8 +14,8 @@ USERNAME="$2"
 # echo "username: admin"
 # echo "password: MySecretPassword"
 
-# Example 3: Return auth token (sent as a bearer token; only for Web Services APIs that accept one)
-# echo "authToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+# Example 3: Return a SANtricity access token (SANtricity OS 11.74 and later), sent as a bearer token
+# echo "authToken: $(cat /secure/${SYSTEM_ADDR}.token)"
 
 # Example 4: Fetch from environment variables
 # echo "password: ${ESERIES_PASSWORD}"
