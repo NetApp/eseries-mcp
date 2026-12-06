@@ -1,0 +1,119 @@
+package cmd
+
+import (
+	"fmt"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/alecthomas/kong"
+	"github.com/netapp/eseries-mcp/config"
+	"github.com/netapp/eseries-mcp/server"
+	"github.com/netapp/eseries-mcp/version"
+)
+
+var logger = setupLogger()
+
+type Globals struct {
+	LogLevel   string `enum:"debug,info,warn,error" default:"info" env:"LOG_LEVEL" help:"Log level, one of: ${enum}"`
+	ConfigPath string `name:"config" default:"eseries.yaml" env:"ESERIES_MCP_CONFIG" help:"E-Series-MCP config path"`
+}
+
+type CLI struct {
+	Globals
+	Version  kong.VersionFlag `name:"version" short:"v" help:"Print version and exit"`
+	Start    StartCmd         `cmd:"" help:"Start E-Series MCP server"`
+	Generate GenerateCmd      `cmd:"" help:"Generate E-Series MCP artifacts"`
+}
+
+type StartCmd struct {
+	Host           string `default:"localhost" help:"Listening address"`
+	Port           int    `default:"8080" help:"Listening port" env:"ESERIES_MCP_PORT"`
+	InspectTraffic bool   `default:"false" help:"Inspect MCP HTTP traffic"`
+	ReadOnly       bool   `default:"false" help:"Run MCP in read-only mode. This disables all tool calls that modify E-Series state."`
+	Stateless      bool   `default:"false" help:"Run in stateless mode (no mcp-session-id header validation). Required when deploying behind proxies or gateways that don't preserve session headers, e.g. on-premises data gateways."`
+	JSONResponse   bool   `default:"false" help:"Respond with application/json instead of text/event-stream. Required when deploying behind proxies or gateways that do not relay SSE/chunked responses, e.g. on-premises data gateways."`
+}
+
+func (a *StartCmd) Run(cli *CLI) error {
+	abs, err := filepath.Abs(cli.ConfigPath)
+	if err != nil {
+		return fmt.Errorf("failed to Abs config path=%s err=%w", cli.ConfigPath, err)
+	}
+	logger.Info("Reading config", slog.String("path", abs))
+	cfg, err := config.ReadConfig(cli.ConfigPath)
+	if err != nil {
+		return fmt.Errorf("failed to read config path=%s err=%w", cli.ConfigPath, err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Skipped)) {
+		logger.Info("skipping poller", slog.String("poller", name), slog.String("reason", cfg.Skipped[name]))
+	}
+	if len(cfg.Pollers) == 0 && len(cfg.Skipped) > 0 {
+		logger.Warn("no E-Series pollers left after filtering config", slog.String("path", abs))
+	}
+
+	opts := server.Options{
+		Host:           cli.Start.Host,
+		Port:           cli.Start.Port,
+		InspectTraffic: cli.Start.InspectTraffic,
+		ReadOnly:       cli.Start.ReadOnly,
+		Stateless:      cli.Start.Stateless,
+		JSONResponse:   cli.Start.JSONResponse,
+	}
+
+	app, err := server.NewApp(cfg, opts, logger)
+	if err != nil {
+		return err
+	}
+	app.StartServer()
+	return nil
+}
+
+func Parse() {
+	aCli := &CLI{}
+	ctx := kong.Parse(aCli,
+		kong.Name("eseries-mcp"),
+		kong.Description("NetApp E-Series MCP server"),
+		kong.UsageOnError(),
+		kong.ConfigureHelp(kong.HelpOptions{
+			Compact: true,
+		}),
+		kong.Vars{"version": version.String()},
+	)
+	err := ctx.Run(aCli)
+	ctx.FatalIfErrorf(err)
+}
+
+func setupLogger() *slog.Logger {
+	level := slog.LevelInfo // default level
+
+	if envLevel := os.Getenv("LOG_LEVEL"); envLevel != "" {
+		switch strings.ToUpper(envLevel) {
+		case "DEBUG":
+			level = slog.LevelDebug
+		case "INFO":
+			level = slog.LevelInfo
+		case "WARN":
+			level = slog.LevelWarn
+		case "ERROR":
+			level = slog.LevelError
+		}
+	}
+
+	handler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		Level:     level,
+		AddSource: true,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.SourceKey {
+				source := a.Value.Any().(*slog.Source)
+				source.File = filepath.Base(source.File)
+			}
+			return a
+		},
+	})
+
+	return slog.New(handler)
+}
