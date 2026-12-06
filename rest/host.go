@@ -136,7 +136,6 @@ func (c *Client) CreateHostGroup(ctx context.Context, name string, hostNames []s
 	return c.send(ctx, http.MethodPost, "/host-groups", nil, eseries.HostGroupCreate{Name: name, Hosts: refs}, nil)
 }
 
-// UpdateHostGroup renames a host group and adds hosts to it.
 func (c *Client) UpdateHostGroup(ctx context.Context, name, newName string, addHosts []string) error {
 	group, err := c.getHostGroup(ctx, name)
 	if err != nil {

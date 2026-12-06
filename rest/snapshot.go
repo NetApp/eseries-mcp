@@ -47,7 +47,6 @@ func (c *Client) DeleteSnapshotGroup(ctx context.Context, name string) error {
 	return c.send(ctx, http.MethodDelete, "/snapshot-groups/"+url.PathEscape(g.ID), nil, nil, nil)
 }
 
-// CreateSnapshot creates a snapshot image in the named snapshot group and returns it.
 func (c *Client) CreateSnapshot(ctx context.Context, groupName string) (eseries.Snapshot, error) {
 	var snap eseries.Snapshot
 	g, err := c.getSnapshotGroup(ctx, groupName)
@@ -58,7 +57,6 @@ func (c *Client) CreateSnapshot(ctx context.Context, groupName string) (eseries.
 	return snap, err
 }
 
-// DeleteSnapshot deletes the snapshot image with the given sequence number from the named snapshot group.
 func (c *Client) DeleteSnapshot(ctx context.Context, groupName, sequenceNumber string) error {
 	g, err := c.getSnapshotGroup(ctx, groupName)
 	if err != nil {

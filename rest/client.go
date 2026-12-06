@@ -112,7 +112,6 @@ func (c *Client) getHTTPClient() *http.Client {
 }
 
 // GetSystemInfo returns the storage system served by the embedded Web Services API.
-// Like Harvest, it discovers the system identifier instead of requiring it in the config.
 func (c *Client) GetSystemInfo(ctx context.Context) (eseries.Remote, error) {
 	var systems []eseries.StorageSystem
 

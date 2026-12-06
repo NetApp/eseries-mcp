@@ -57,7 +57,6 @@ func (c *Client) DeleteStoragePool(ctx context.Context, name string, deleteVolum
 	return c.send(ctx, http.MethodDelete, "/storage-pools/"+url.PathEscape(sp.ID), params, nil, nil)
 }
 
-// poolVolumeCount returns the number of volumes and thin volumes in the storage pool with the given id.
 func (c *Client) poolVolumeCount(ctx context.Context, poolID string) (int, error) {
 	n := 0
 	for _, resource := range []string{"/volumes", "/thin-volumes"} {
