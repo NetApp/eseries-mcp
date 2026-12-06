@@ -856,11 +856,9 @@ var (
 	}
 	updateAnnotation = mcp.ToolAnnotations{
 		DestructiveHint: new(true),
-		IdempotentHint:  true,
 	}
 	deleteAnnotation = mcp.ToolAnnotations{
 		DestructiveHint: new(true),
-		IdempotentHint:  true,
 	}
 )
 

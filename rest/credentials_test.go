@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -107,7 +108,8 @@ func TestCredentialsCache_ShouldRefreshCredentials(t *testing.T) {
 			if tt.setupFunc != nil {
 				tt.setupFunc(&tt.cache)
 			}
-			got := tt.cache.shouldRefreshCredentials(tt.schedule)
+			_, fresh := tt.cache.freshCredentials(tt.schedule)
+			got := !fresh
 			if got != tt.want {
 				t.Errorf("shouldRefreshCredentials() = %v, want %v", got, tt.want)
 			}
@@ -122,9 +124,12 @@ func TestCredentialsCache_UpdateAndGetCredentials(t *testing.T) {
 	password := "testpass"
 	authToken := "testtoken"
 
-	cache.updateCache(username, password, authToken)
+	old := cache.updateCache(credentials{Username: username, Password: password, AuthToken: authToken})
 
-	creds := cache.getCredentials()
+	creds, fresh := cache.freshCredentials(time.Hour)
+	if !fresh {
+		t.Fatal("updated cache is not fresh")
+	}
 
 	if creds.Username != username {
 		t.Errorf("getCredentials() creds.Username = %v, want %v", creds.Username, username)
@@ -138,6 +143,46 @@ func TestCredentialsCache_UpdateAndGetCredentials(t *testing.T) {
 
 	if cache.cachedAt.IsZero() {
 		t.Error("updateCache() did not set cachedAt time")
+	}
+
+	newer := cache.updateCache(credentials{AuthToken: "mock-rotated-token"})
+	cache.invalidate(old.generation)
+	if got, ok := cache.freshCredentials(time.Hour); !ok || got.generation != newer.generation {
+		t.Fatal("stale 401 discarded newer credentials")
+	}
+	cache.invalidate(newer.generation)
+	if _, ok := cache.freshCredentials(time.Hour); ok {
+		t.Fatal("401 did not invalidate the used credentials")
+	}
+}
+
+func TestConcurrentCredentialRefresh(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "refresh.sh")
+	counter := filepath.Join(dir, "invocations")
+	//nolint:gosec // G306: the test runs this generated local script.
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf 'run\\n' >> \"$1\"\nsleep 0.1\nprintf 'authToken: mock-refresh\\n'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	poller := &config.Poller{Addr: counter, CredentialsScript: config.CredentialsScript{Path: script, Schedule: "1h"}}
+	shared := &CredentialsCache{}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			<-start
+			client := New(poller)
+			client.UseCredentialsCache(shared)
+			if creds, err := client.getScriptCredentials(t.Context()); err != nil || creds.AuthToken != "mock-refresh" {
+				t.Error("cache did not return credentials to all waiters", err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	data, err := os.ReadFile(counter)
+	if err != nil || string(data) != "run\n" {
+		t.Fatalf("concurrent callers did not share one script invocation: %v", err)
 	}
 }
 

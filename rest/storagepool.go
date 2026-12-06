@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 
 	"github.com/netapp/eseries-mcp/eseries"
 )
 
 func (c *Client) getStoragePool(ctx context.Context, name string) (eseries.StoragePool, error) {
-	return lookup(ctx, c, "/storage-pools", func(p eseries.StoragePool) string { return p.Label }, "storage pool", name)
+	pool, err := lookup(ctx, c, "/storage-pools", func(p eseries.StoragePool) string { return p.Label }, "storage pool", name)
+	if err != nil {
+		return pool, err
+	}
+	return pool, validateReference("storage pool", pool.ID)
 }
 
 func (c *Client) CreateStoragePool(ctx context.Context, pool eseries.StoragePoolCreate) error {
@@ -36,8 +39,9 @@ func (c *Client) UpdateStoragePool(ctx context.Context, name string, pool eserie
 	return c.send(ctx, http.MethodPost, "/storage-pools/"+url.PathEscape(sp.ID), nil, pool, nil)
 }
 
-// DeleteStoragePool deletes a storage pool. The storage system deletes the pool's volumes with
-// it even when delete-volumes is false, so unless deleteVolumes is set the pool must be empty.
+// DeleteStoragePool requires cascade consent even if a pool appears empty.
+// The controller can cascade with delete-volumes=false, and a client-side
+// inventory check cannot prevent another actor from adding a volume.
 func (c *Client) DeleteStoragePool(ctx context.Context, name string, deleteVolumes bool) error {
 	sp, err := c.getStoragePool(ctx, name)
 	if err != nil {
@@ -49,11 +53,12 @@ func (c *Client) DeleteStoragePool(ctx context.Context, name string, deleteVolum
 			return err
 		}
 		if n > 0 {
-			return fmt.Errorf("storage pool=%s has %d volumes; delete them first or set delete_volumes", name, n)
+			return fmt.Errorf("storage pool=%s has %d volumes (including thin volumes); delete_volumes=true is required to consent to a cascading delete", name, n)
 		}
+		return fmt.Errorf("storage pool=%s appears empty, but delete_volumes=true is required: the controller can cascade and another client can add volumes before deletion", name)
 	}
 	params := url.Values{}
-	params.Set("delete-volumes", strconv.FormatBool(deleteVolumes))
+	params.Set("delete-volumes", "true")
 	return c.send(ctx, http.MethodDelete, "/storage-pools/"+url.PathEscape(sp.ID), params, nil, nil)
 }
 

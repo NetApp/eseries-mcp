@@ -17,13 +17,13 @@ func (c *Client) mappingTarget(ctx context.Context, hostName, hostGroupName stri
 		if err != nil {
 			return "", "", err
 		}
-		return h.ID, "host=" + hostName, nil
+		return h.ID, "host=" + hostName, validateReference("host", h.ID)
 	}
 	g, err := c.getHostGroup(ctx, hostGroupName)
 	if err != nil {
 		return "", "", err
 	}
-	return g.ID, "host group=" + hostGroupName, nil
+	return g.ID, "host group=" + hostGroupName, validateReference("host group", g.ID)
 }
 
 func (c *Client) CreateVolumeMapping(ctx context.Context, volumeName, hostName, hostGroupName string, lun *int) error {
@@ -66,5 +66,8 @@ func (c *Client) DeleteVolumeMapping(ctx context.Context, volumeName, hostName, 
 		return fmt.Errorf("failed to find volume mapping for volume=%s %s because there are %d matching records", volumeName, target, len(matches))
 	}
 
+	if err := validateReference("volume mapping", matches[0].ID); err != nil {
+		return err
+	}
 	return c.send(ctx, http.MethodDelete, "/volume-mappings/"+url.PathEscape(matches[0].ID), nil, nil, nil)
 }

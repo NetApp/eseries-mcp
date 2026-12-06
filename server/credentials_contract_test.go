@@ -105,6 +105,25 @@ func TestCredentialsScriptContract(t *testing.T) {
 		}
 	})
 
+	t.Run("401 refreshes only for the next request without replaying a write", func(t *testing.T) {
+		script, runs := credentialsScript(t, "authToken: token-$n", 0)
+		pools := list("/storage-pools", poolsResp)
+		pools.bearer = "token-1"
+		cs := newPollerSession(t, withScript(script, "1h"), []exchange{
+			discovery("token-1"), pools,
+			{method: http.MethodPost, path: sysPath + "/volumes", bearer: "token-1",
+				body:   `{"poolId":"pool-1","name":"mcptest_vol","sizeUnit":"bytes","size":"1073741824","segSize":128}`,
+				status: http.StatusUnauthorized},
+			volumes("token-2"),
+		})
+		_, isErr := callTool(t, cs, "create_volume", args("pool_name", "mcptest_pool", "volume_name", "mcptest_vol", "size", "1GB"))
+		assert.Equal(t, isErr, true)
+		assert.Equal(t, runs(), 1)
+		_, isErr = callTool(t, cs, "eseries_get", get)
+		assert.Equal(t, isErr, false)
+		assert.Equal(t, runs(), 2)
+	})
+
 	t.Run("a failing script sends no request", func(t *testing.T) {
 		script, runs := credentialsScript(t, "no credentials", 1)
 		cs := newPollerSession(t, withScript(script, "1h"), nil)

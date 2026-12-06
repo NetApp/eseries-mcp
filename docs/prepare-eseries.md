@@ -273,7 +273,7 @@ EOF
 
 SANtricity OS 11.74 and later can authenticate REST API requests with an access token instead of a username and password. An access token belongs to a local or directory (LDAP) user, has that user's permissions, and expires after a set duration. On storage systems with SAML enabled, the REST API does not accept usernames and passwords, so an access token is the only way E-Series-MCP can log in.
 
-E-Series-MCP uses access tokens through a [credentials script](#credentials-script) that prints `authToken: <token>`. E-Series-MCP sends it as `Authorization: Bearer <token>`, keeps it in memory, and runs the script again when the `schedule` elapses. E-Series-MCP never creates, stores, or revokes access tokens itself.
+E-Series-MCP uses access tokens through a [credentials script](#credentials-script) that prints `authToken: <token>`. E-Series-MCP sends it as `Authorization: Bearer <token>`, keeps it in memory, and shares one in-flight refresh per poller when a configured cache duration elapses. A 401 invalidates the credentials used for that request, so the next request can ask the script for new credentials. The failed request is never replayed automatically. E-Series-MCP never creates, persists, or revokes access tokens itself.
 
 To use access tokens:
 
@@ -314,6 +314,8 @@ Limitations:
 * A token cannot be refreshed. When it expires, requests fail with HTTP 401 until the script returns a new token, so keep `schedule` shorter than the token's lifetime.
 * Turning off **Enable access tokens** stops all tokens from working, and **Revoke All Access Tokens** invalidates every token on the storage system. Individual tokens cannot be revoked.
 
+The automated contract tests cover Basic and Bearer headers, concurrent script refresh, and the next request after a 401 against mock controllers. They do not establish which firmware or array configurations are supported on hardware.
+
 ### Troubleshooting
 
 * Make sure your script is executable
@@ -323,4 +325,4 @@ Limitations:
   One way to test this is to `su` to the user/group that runs E-Series-MCP
   and ensure that the `su`-ed user/group can execute the script too.
 * Make sure that your script emits valid YAML. You can use [YAML Lint](http://www.yamllint.com/) to check your output. Test script output with `./script.sh 10.1.1.1 admin | yamllint -` to ensure the output is valid YAML.
-* When you want to include debug logging from your script, make sure to redirect the debug output to `stderr` instead of `stdout`, or write the debug output as YAML comments prefixed with `#.`
+* The server does not include script stdout or stderr in errors. Keep stdout reserved for credentials YAML; troubleshoot a failing script separately without printing its credentials.

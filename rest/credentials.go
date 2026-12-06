@@ -12,15 +12,15 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/netapp/eseries-mcp/config"
+	"golang.org/x/sync/singleflight"
 )
 
 // credentialsCache holds cached credentials and their expiration info
 type credentialsCache struct {
-	username  string
-	password  string
-	authToken string
-	cachedAt  time.Time
-	mu        sync.RWMutex
+	credentials credentials
+	cachedAt    time.Time
+	mu          sync.RWMutex
+	refresh     singleflight.Group
 }
 
 // CredentialsCache holds the credentials a credentials_script returned for one poller, in memory
@@ -64,10 +64,9 @@ func executeCredentialsScript(ctx context.Context, poller *config.Poller) (*scri
 	//nolint:gosec // G204: Script path and args are from trusted config file
 	cmd := exec.CommandContext(execCtx, poller.CredentialsScript.Path, args...)
 
-	// Capture stdout and stderr
-	var stdout, stderr bytes.Buffer
+	// Script output can contain credentials. Do not return or log either stream.
+	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
 
 	// Execute the script
 	err := cmd.Run()
@@ -75,14 +74,14 @@ func executeCredentialsScript(ctx context.Context, poller *config.Poller) (*scri
 		if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("credentials_script timed out after %v", timeout)
 		}
-		return nil, fmt.Errorf("credentials_script execution failed: %w (stderr: %s)", err, stderr.String())
+		return nil, fmt.Errorf("credentials_script execution failed: %w", err)
 	}
 
 	// Parse YAML response from stdout
 	var response scriptResponse
 	err = yaml.Unmarshal(stdout.Bytes(), &response)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse credentials_script YAML output: %w", err)
+		return nil, errors.New("failed to parse credentials_script YAML output")
 	}
 
 	// Validate required field
@@ -95,7 +94,7 @@ func executeCredentialsScript(ctx context.Context, poller *config.Poller) (*scri
 
 // parseSchedule converts schedule string to duration
 // Special value "always" returns 0 duration
-// Default is 24h if not specified or invalid
+// An unset schedule runs every request; an invalid duration falls back to 24h.
 func parseSchedule(schedule string) time.Duration {
 	if schedule == "always" || schedule == "" {
 		return 0
@@ -110,44 +109,30 @@ func parseSchedule(schedule string) time.Duration {
 	return duration
 }
 
-// shouldRefreshCredentials determines if cached credentials should be refreshed
-func (c *credentialsCache) shouldRefreshCredentials(schedule time.Duration) bool {
+func (c *credentialsCache) freshCredentials(schedule time.Duration) (credentials, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-
-	// If schedule is 0 (always), always refresh
-	if schedule == 0 {
-		return true
+	if schedule > 0 && !c.cachedAt.IsZero() && time.Since(c.cachedAt) < schedule {
+		return c.credentials, true
 	}
-
-	// If cache is empty, refresh
-	if c.cachedAt.IsZero() {
-		return true
-	}
-
-	// Check if cache has expired
-	return time.Since(c.cachedAt) >= schedule
+	return credentials{}, false
 }
 
-func (c *credentialsCache) updateCache(username, password, authToken string) {
+func (c *credentialsCache) updateCache(creds credentials) credentials {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
-	c.username = username
-	c.password = password
-	c.authToken = authToken
+	creds.generation = c.credentials.generation + 1
+	c.credentials = creds
 	c.cachedAt = time.Now()
+	return creds
 }
 
-// getCredentials returns cached credentials
-func (c *credentialsCache) getCredentials() credentials {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return credentials{
-		Username:  c.username,
-		Password:  c.password,
-		AuthToken: c.authToken,
+func (c *credentialsCache) invalidate(generation uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// A delayed 401 must not invalidate credentials published after that request.
+	if generation != 0 && c.credentials.generation == generation {
+		c.cachedAt = time.Time{}
 	}
 }
 

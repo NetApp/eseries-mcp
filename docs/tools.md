@@ -42,12 +42,12 @@ Every tool that works on a storage system takes `system_name`, the name of a pol
 ## Storage Pool Management
 
 - `create_storage_pool` — a volume group (`raid0`, `raid1`, `raid5`, `raid6`) or a Dynamic Disk Pool (`ddp`). Give `drive_ids`, or `drive_count` (optionally `drive_media_type`) to let the storage system pick the recommended unassigned drives.
-- `modify_storage_pool` — `operation: update` renames the pool; `operation: delete` deletes it. Deleting a pool that still has volumes or thin volumes is refused unless `delete_volumes` is set, which deletes them with the pool. The server checks this itself: the storage system deletes a pool's volumes even when asked not to.
+- `modify_storage_pool` — `operation: update` renames the pool; `operation: delete` requires `delete_volumes: true`, even if the pool appears empty. This consents to deleting the pool, its volumes, and its thin volumes. On controllers where `delete-volumes=false` still cascades, reading the inventory first cannot prevent another client from creating a volume before deletion.
 
 ## Volume Management
 
 - `create_volume` — thick volume in a storage pool. `size` accepts bytes or KB/MB/GB/TB. `segment_size_kb` defaults to 128 and `data_assurance_enabled` to the storage system default.
-- `modify_volume` — `operation: update` renames the volume and/or expands it (`volume_update.size`, which must be larger than the current size); `operation: delete` deletes it. Expansion runs in the background and is refused while a new volume is still initializing. Deleting a mapped volume fails unless `allow_delete_while_mapped` is set.
+- `modify_volume` — `operation: update` renames the volume and/or expands it. A size below the current capacity is refused. When the current capacity already equals `volume_update.size`, the tool skips expansion and can finish a pending rename. If both changes are requested, the tool checks the observed capacity before renaming. An accepted or interrupted request whose result is unconfirmed is not retried automatically: check the actual volume and its capacity before retrying. `operation: delete` deletes the volume; deleting a mapped volume fails unless `allow_delete_while_mapped` is set.
 
 ## Host Management
 

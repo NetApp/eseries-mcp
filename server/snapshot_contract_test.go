@@ -110,7 +110,7 @@ func TestSnapshotContract(t *testing.T) {
 		{
 			name: "delete snapshot by sequence number",
 			tool: "delete_snapshot",
-			args: args("snapshot_group_name", "mcptest_sg", "sequence_number", "2"),
+			args: args("snapshot_group_name", "mcptest_sg", "sequence_number", "02"),
 			eseries: []exchange{
 				systemsGET(),
 				list("/snapshot-groups", snapGroupsResp),
@@ -129,6 +129,28 @@ func TestSnapshotContract(t *testing.T) {
 				list("/snapshot-images", imagesResp),
 			},
 			wantText: "failed to get snapshot with sequence number=9 in snapshot group=mcptest_sg because it does not exist",
+			wantErr:  true,
+		},
+		{
+			name: "delete refuses a missing image identifier",
+			tool: "delete_snapshot",
+			args: args("snapshot_group_name", "mcptest_sg", "sequence_number", "2"),
+			eseries: []exchange{
+				systemsGET(), list("/snapshot-groups", snapGroupsResp),
+				list("/snapshot-images", `[{"pitGroupRef":"sg-1","pitSequenceNumber":"2"}]`),
+			},
+			wantText: "invalid snapshot image identifier",
+			wantErr:  true,
+		},
+		{
+			name: "delete refuses a duplicate normalized sequence in the same group",
+			tool: "delete_snapshot",
+			args: args("snapshot_group_name", "mcptest_sg", "sequence_number", "2"),
+			eseries: []exchange{
+				systemsGET(), list("/snapshot-groups", snapGroupsResp),
+				list("/snapshot-images", `[{"id":"pit-1","pitGroupRef":"sg-1","pitSequenceNumber":"02"},{"id":"pit-2","pitGroupRef":"sg-1","pitSequenceNumber":"2"}]`),
+			},
+			wantText: "2 matching records",
 			wantErr:  true,
 		},
 		{

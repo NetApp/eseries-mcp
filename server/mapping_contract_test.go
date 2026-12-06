@@ -108,5 +108,27 @@ func TestVolumeMappingContract(t *testing.T) {
 			wantText: "failed to find volume mapping for volume=mcptest_vol host=mcptest_host2 because it does not exist",
 			wantErr:  true,
 		},
+		{
+			name: "unmap refuses an absent mapping identifier",
+			tool: "delete_volume_mapping",
+			args: args("volume_name", "mcptest_vol", "host_name", "mcptest_host"),
+			eseries: []exchange{
+				systemsGET(), list("/volumes", volumesResp), list("/hosts", hostsResp),
+				list("/volume-mappings", `[{"volumeRef":"vol-1","mapRef":"host-1"}]`),
+			},
+			wantText: "invalid volume mapping identifier",
+			wantErr:  true,
+		},
+		{
+			name: "unmap refuses ambiguous records",
+			tool: "delete_volume_mapping",
+			args: args("volume_name", "mcptest_vol", "host_name", "mcptest_host"),
+			eseries: []exchange{
+				systemsGET(), list("/volumes", volumesResp), list("/hosts", hostsResp),
+				list("/volume-mappings", `[{"id":"map-1","volumeRef":"vol-1","mapRef":"host-1"},{"id":"map-2","volumeRef":"vol-1","mapRef":"host-1"}]`),
+			},
+			wantText: "2 matching records",
+			wantErr:  true,
+		},
 	})
 }

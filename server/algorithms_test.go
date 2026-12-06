@@ -215,3 +215,58 @@ func TestVerifyBearerTokenPerKeyBindingMismatch(t *testing.T) {
 		t.Fatal("verifyBearerToken accepted a token whose alg differs from the JWK alg")
 	}
 }
+
+func TestOAuthMiddlewareGeneratedTokens(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := newJWKSApp(t, rsaJWKS(t, "RS256", &key.PublicKey), nil)
+	app.scope = "tools:read"
+	if err := app.refreshJWKS(); err != nil {
+		t.Fatal(err)
+	}
+	handler := app.OAuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for _, tt := range []struct {
+		name               string
+		signingKey         *rsa.PrivateKey
+		aud, issuer, scope string
+		expiresIn          time.Duration
+		want               int
+	}{
+		{"valid", key, app.audience, app.issuer, app.scope, time.Hour, http.StatusNoContent},
+		{"missing", nil, "", "", "", 0, http.StatusUnauthorized},
+		{"expired", key, app.audience, app.issuer, app.scope, -time.Hour, http.StatusUnauthorized},
+		{"wrong signature", otherKey, app.audience, app.issuer, app.scope, time.Hour, http.StatusUnauthorized},
+		{"wrong audience", key, "other-audience", app.issuer, app.scope, time.Hour, http.StatusUnauthorized},
+		{"wrong issuer", key, app.audience, "https://other.invalid", app.scope, time.Hour, http.StatusUnauthorized},
+		{"wrong scope", key, app.audience, app.issuer, "tools:other", time.Hour, http.StatusUnauthorized},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "http://mcp.example.test/", http.NoBody)
+			if tt.signingKey != nil {
+				token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+					"aud": tt.aud, "iss": tt.issuer, "scope": tt.scope,
+					"exp": time.Now().Add(tt.expiresIn).Unix(),
+				})
+				token.Header["kid"] = "rsa-1"
+				signed, err := token.SignedString(tt.signingKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				request.Header.Set("Authorization", "Bearer "+signed)
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != tt.want {
+				t.Fatalf("middleware status = %d, want %d", response.Code, tt.want)
+			}
+		})
+	}
+}

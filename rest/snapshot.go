@@ -5,12 +5,17 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/netapp/eseries-mcp/eseries"
 )
 
 func (c *Client) getSnapshotGroup(ctx context.Context, name string) (eseries.SnapshotGroup, error) {
-	return lookup(ctx, c, "/snapshot-groups", func(g eseries.SnapshotGroup) string { return g.Label }, "snapshot group", name)
+	group, err := lookup(ctx, c, "/snapshot-groups", func(g eseries.SnapshotGroup) string { return g.Label }, "snapshot group", name)
+	if err != nil {
+		return group, err
+	}
+	return group, validateReference("snapshot group", group.ID)
 }
 
 // CreateSnapshotGroup creates a snapshot group for volumeName. When repositoryPoolName is set the
@@ -68,7 +73,8 @@ func (c *Client) DeleteSnapshot(ctx context.Context, groupName, sequenceNumber s
 	}
 	var matches []eseries.Snapshot
 	for _, s := range snaps {
-		if s.PitGroupRef == g.ID && s.PitSequenceNumber == sequenceNumber {
+		seq, err := strconv.ParseUint(s.PitSequenceNumber, 10, 64)
+		if err == nil && s.PitGroupRef == g.ID && strconv.FormatUint(seq, 10) == sequenceNumber {
 			matches = append(matches, s)
 		}
 	}
@@ -77,6 +83,9 @@ func (c *Client) DeleteSnapshot(ctx context.Context, groupName, sequenceNumber s
 	}
 	if len(matches) != 1 {
 		return fmt.Errorf("failed to get snapshot with sequence number=%s in snapshot group=%s because there are %d matching records", sequenceNumber, groupName, len(matches))
+	}
+	if err := validateReference("snapshot image", matches[0].ID); err != nil {
+		return err
 	}
 	return c.send(ctx, http.MethodDelete, "/snapshot-images/"+url.PathEscape(matches[0].ID), nil, nil, nil)
 }

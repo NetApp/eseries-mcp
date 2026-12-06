@@ -120,7 +120,8 @@ func (a *App) DeleteSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parame
 	if parameters.SequenceNumber == "" {
 		return nil, nil, errors.New("snapshot sequence number is required")
 	}
-	if _, err := strconv.ParseUint(parameters.SequenceNumber, 10, 64); err != nil {
+	sequence, err := strconv.ParseUint(parameters.SequenceNumber, 10, 64)
+	if err != nil {
 		return nil, nil, fmt.Errorf("invalid sequence_number %q: must be a non-negative integer", parameters.SequenceNumber)
 	}
 
@@ -129,7 +130,7 @@ func (a *App) DeleteSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parame
 		return errorResult(err), nil, err
 	}
 
-	if err := client.DeleteSnapshot(ctx, parameters.SnapshotGroup, parameters.SequenceNumber); err != nil {
+	if err := client.DeleteSnapshot(ctx, parameters.SnapshotGroup, strconv.FormatUint(sequence, 10)); err != nil {
 		return errorResult(err), nil, err
 	}
 

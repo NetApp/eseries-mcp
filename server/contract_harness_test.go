@@ -43,12 +43,13 @@ func systemsGET() exchange {
 
 // exchange is one expected E-Series request and the response the fake returns for it.
 type exchange struct {
-	method string
-	path   string // path with optional query, e.g. "/devmgr/v2/storage-systems/1/storage-pools/04?delete-volumes=false"
-	body   string // expected request JSON, compared semantically; empty means no body. See matchJSON for placeholders.
-	status int    // response status, defaults to 200
-	resp   string // response JSON
-	bearer string // expected access token; empty means basic auth with contractUser and contractPassword
+	method     string
+	path       string // path with optional query, e.g. "/devmgr/v2/storage-systems/1/storage-pools/04?delete-volumes=false"
+	body       string // expected request JSON, compared semantically; empty means no body. See matchJSON for placeholders.
+	status     int    // response status, defaults to 200
+	resp       string // response JSON
+	bearer     string // expected access token; empty means basic auth with contractUser and contractPassword
+	disconnect bool   // simulate losing the response after receiving the request
 }
 
 // fakeESeries serves a fixed script of exchanges in order and fails the test on any deviation.
@@ -103,6 +104,15 @@ func (f *fakeESeries) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if want.disconnect {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			f.t.Errorf("simulate disconnect: %v", err)
+			return
+		}
+		_ = conn.Close()
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	status := want.status
 	if status == 0 {

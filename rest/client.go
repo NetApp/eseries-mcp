@@ -32,17 +32,10 @@ type Client struct {
 
 // credentials holds authentication information
 type credentials struct {
-	Username  string
-	Password  string
-	AuthToken string
-}
-
-func (c *Client) checkStatus(statusCode int) error {
-	switch statusCode {
-	case http.StatusOK, http.StatusCreated, http.StatusAccepted, http.StatusNoContent:
-		return nil
-	}
-	return fmt.Errorf("failed to finish the request, unexpected status code: %d", statusCode)
+	Username   string
+	Password   string
+	AuthToken  string
+	generation uint64
 }
 
 func eseriesValidator(response *http.Response) error {
@@ -50,7 +43,7 @@ func eseriesValidator(response *http.Response) error {
 		var sysErr eseries.SystemError
 		err := requests.ToJSON(&sysErr)(response)
 		if err != nil {
-			return fmt.Errorf("unexpected status code: %d", response.StatusCode)
+			sysErr = eseries.SystemError{Message: fmt.Sprintf("unexpected status code: %d", response.StatusCode)}
 		}
 		sysErr.StatusCode = response.StatusCode
 		return sysErr
@@ -67,6 +60,9 @@ func (c *Client) newClient() *http.Client {
 	aClient := &http.Client{
 		Transport: transport,
 		Timeout:   2 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 
 	return aClient
@@ -115,7 +111,7 @@ func (c *Client) getHTTPClient() *http.Client {
 func (c *Client) GetSystemInfo(ctx context.Context) (eseries.Remote, error) {
 	var systems []eseries.StorageSystem
 
-	builder := c.baseRequestBuilder(apiRoot+"/storage-systems", nil, nil).
+	builder := c.baseRequestBuilder(apiRoot+"/storage-systems", nil).
 		ToJSON(&systems)
 
 	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
@@ -130,6 +126,9 @@ func (c *Client) GetSystemInfo(ctx context.Context) (eseries.Remote, error) {
 	}
 
 	s := systems[0]
+	if err := validateReference("storage system", s.ID); err != nil {
+		return eseries.Remote{}, err
+	}
 	r := eseries.Remote{
 		ID:              s.ID,
 		Name:            s.Name,
@@ -156,19 +155,14 @@ func (c *Client) systemPath(ctx context.Context, resource string) (string, error
 // baseRequestBuilder creates a request builder with common configuration:
 // - Base URL with poller address
 // - HTTP client
-// - Response headers copying
 // - Status code validator
 // - E-Series error validator
-func (c *Client) baseRequestBuilder(endpoint string, statusCode *int, responseHeaders http.Header) *requests.Builder {
+func (c *Client) baseRequestBuilder(endpoint string, statusCode *int) *requests.Builder {
 	aClient := c.getHTTPClient()
 	builder := requests.
 		URL(`https://` + c.poller.HostPort() + endpoint).
 		Client(aClient).
 		Accept("application/json")
-
-	if responseHeaders != nil {
-		builder = builder.CopyHeaders(responseHeaders)
-	}
 
 	return builder.
 		AddValidator(func(response *http.Response) error {
@@ -190,14 +184,20 @@ func (c *Client) buildAndExecuteRequest(ctx context.Context, builder *requests.B
 	if err != nil {
 		return err
 	}
+	return c.executeWithCredentials(ctx, builder, creds)
+}
 
+func (c *Client) executeWithCredentials(ctx context.Context, builder *requests.Builder, creds credentials) error {
 	if creds.AuthToken != "" {
 		builder = builder.Bearer(creds.AuthToken)
 	} else {
 		builder = builder.BasicAuth(creds.Username, creds.Password)
 	}
-
-	return builder.Fetch(ctx)
+	err := builder.Fetch(ctx)
+	if response, ok := errors.AsType[eseries.SystemError](err); ok && response.StatusCode == http.StatusUnauthorized {
+		c.credCache.invalidate(creds.generation)
+	}
+	return err
 }
 
 // getAuth returns the appropriate authentication credentials
@@ -243,27 +243,48 @@ func (c *Client) getFileCredentials() (credentials, error) {
 // getScriptCredentials fetches credentials from the configured script
 func (c *Client) getScriptCredentials(ctx context.Context) (credentials, error) {
 	schedule := parseSchedule(c.poller.CredentialsScript.Schedule)
-
-	// Check if we need to refresh credentials
-	if !c.credCache.shouldRefreshCredentials(schedule) {
-		return c.credCache.getCredentials(), nil
+	if schedule <= 0 {
+		return c.runCredentialsScript(ctx)
+	}
+	if creds, ok := c.credCache.freshCredentials(schedule); ok {
+		return creds, nil
 	}
 
-	// Execute the script to get new credentials
+	// Requests sharing this poller reuse one refresh. Their individual
+	// cancellation does not stop it for other callers; the script has its own timeout.
+	if err := ctx.Err(); err != nil {
+		return credentials{}, err
+	}
+	result := c.credCache.refresh.DoChan("script", func() (any, error) {
+		if creds, ok := c.credCache.freshCredentials(schedule); ok {
+			return creds, nil
+		}
+		creds, err := c.runCredentialsScript(context.WithoutCancel(ctx))
+		if err != nil {
+			return nil, err
+		}
+		return c.credCache.updateCache(creds), nil
+	})
+	select {
+	case <-ctx.Done():
+		return credentials{}, ctx.Err()
+	case refreshed := <-result:
+		if refreshed.Err != nil {
+			return credentials{}, refreshed.Err
+		}
+		return refreshed.Val.(credentials), nil
+	}
+}
+
+func (c *Client) runCredentialsScript(ctx context.Context) (credentials, error) {
 	response, err := executeCredentialsScript(ctx, c.poller)
 	if err != nil {
 		return credentials{}, err
 	}
-
-	// Determine username: use script response if provided, otherwise use config
 	username := response.Username
 	if username == "" && c.poller.Username != "" {
 		username = c.poller.Username
 	}
-
-	// Update cache
-	c.credCache.updateCache(username, response.Password, response.AuthToken)
-
 	return credentials{
 		Username:  username,
 		Password:  response.Password,
@@ -277,7 +298,7 @@ func (c *Client) getJSON(ctx context.Context, resource string, out any) error {
 	if err != nil {
 		return err
 	}
-	builder := c.baseRequestBuilder(path, nil, nil).
+	builder := c.baseRequestBuilder(path, nil).
 		ToJSON(out)
 	return c.buildAndExecuteRequest(ctx, builder)
 }
@@ -293,9 +314,7 @@ func (c *Client) send(ctx context.Context, method, resource string, params url.V
 		statusCode int
 		buf        bytes.Buffer
 	)
-	responseHeaders := http.Header{}
-
-	builder := c.baseRequestBuilder(path, &statusCode, responseHeaders).
+	builder := c.baseRequestBuilder(path, &statusCode).
 		Method(method).
 		ToBytesBuffer(&buf)
 	if len(params) > 0 {
@@ -305,15 +324,26 @@ func (c *Client) send(ctx context.Context, method, resource string, params url.V
 		builder = builder.BodyJSON(body)
 	}
 
-	if err := c.buildAndExecuteRequest(ctx, builder); err != nil {
+	creds, err := c.getAuth(ctx)
+	if err != nil {
 		return err
 	}
-	if err := c.checkStatus(statusCode); err != nil {
+	if err := c.executeWithCredentials(ctx, builder, creds); err != nil {
+		if statusCode < http.StatusBadRequest || statusCode >= http.StatusInternalServerError {
+			return fmt.Errorf("request outcome is unknown; verify the storage system before retrying: %w", err)
+		}
 		return err
+	}
+	switch statusCode {
+	case http.StatusOK, http.StatusCreated, http.StatusNoContent:
+	case http.StatusAccepted:
+		return errors.New("storage system accepted the request but completion is unconfirmed; verify the storage system before retrying")
+	default:
+		return fmt.Errorf("request outcome is unknown (unexpected HTTP status %d); verify the storage system before retrying", statusCode)
 	}
 	if out != nil && buf.Len() > 0 {
 		if err := json.Unmarshal(buf.Bytes(), out); err != nil {
-			return fmt.Errorf("failed to decode E-Series response from %s: %w", path, err)
+			return fmt.Errorf("storage system returned success but its result could not be decoded; verify the storage system before retrying: %w", err)
 		}
 	}
 	return nil
@@ -331,7 +361,7 @@ func (c *Client) GenericGet(ctx context.Context, resource string, params url.Val
 	}
 
 	var buf bytes.Buffer
-	builder := c.baseRequestBuilder(path, nil, nil).
+	builder := c.baseRequestBuilder(path, nil).
 		ToBytesBuffer(&buf)
 	if len(params) > 0 {
 		builder = builder.Params(params)
@@ -345,7 +375,7 @@ func (c *Client) GenericGet(ctx context.Context, resource string, params url.Val
 // FetchSwagger downloads the Swagger 2.0 document the embedded Web Services API serves for its v2 API.
 func (c *Client) FetchSwagger() ([]byte, error) {
 	var buf bytes.Buffer
-	builder := c.baseRequestBuilder(apiRoot+"/swagger", nil, nil).
+	builder := c.baseRequestBuilder(apiRoot+"/swagger", nil).
 		ToBytesBuffer(&buf)
 	if err := c.buildAndExecuteRequest(context.Background(), builder); err != nil {
 		return nil, err

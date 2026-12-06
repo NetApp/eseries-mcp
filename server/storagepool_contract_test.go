@@ -107,7 +107,7 @@ func TestStoragePoolContract(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name: "delete empty storage pool",
+			name: "delete empty storage pool without cascade consent is refused",
 			tool: "modify_storage_pool",
 			args: args("pool_name", "mcptest_pool", "operation", "delete"),
 			eseries: []exchange{
@@ -115,9 +115,9 @@ func TestStoragePoolContract(t *testing.T) {
 				list("/storage-pools", poolsResp),
 				list("/volumes", `[{"id":"v9","label":"other","volumeGroupRef":"pool-2"}]`),
 				list("/thin-volumes", `[]`),
-				{method: http.MethodDelete, path: sysPath + "/storage-pools/pool-1?delete-volumes=false", status: http.StatusNoContent},
 			},
-			wantText: "storage pool deleted successfully",
+			wantText: "appears empty, but delete_volumes=true is required",
+			wantErr:  true,
 		},
 		{
 			// The storage system deletes a pool's volumes even with delete-volumes=false.
@@ -130,7 +130,20 @@ func TestStoragePoolContract(t *testing.T) {
 				list("/volumes", `[{"id":"vol-1","label":"mcptest_vol","volumeGroupRef":"pool-1"}]`),
 				list("/thin-volumes", `[{"id":"tv-1","label":"mcptest_thin","volumeGroupRef":"pool-1"}]`),
 			},
-			wantText: "storage pool=mcptest_pool has 2 volumes; delete them first or set delete_volumes",
+			wantText: "storage pool=mcptest_pool has 2 volumes (including thin volumes)",
+			wantErr:  true,
+		},
+		{
+			name: "thin-only pool also requires cascade consent",
+			tool: "modify_storage_pool",
+			args: args("pool_name", "mcptest_pool", "operation", "delete"),
+			eseries: []exchange{
+				systemsGET(),
+				list("/storage-pools", poolsResp),
+				list("/volumes", `[]`),
+				list("/thin-volumes", `[{"id":"tv-1","label":"mcptest_thin","volumeGroupRef":"pool-1"}]`),
+			},
+			wantText: "storage pool=mcptest_pool has 1 volumes (including thin volumes)",
 			wantErr:  true,
 		},
 		{

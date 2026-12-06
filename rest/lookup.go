@@ -3,7 +3,18 @@ package rest
 import (
 	"context"
 	"fmt"
+	"strings"
+
+	"github.com/netapp/eseries-mcp/eseries"
 )
+
+func validateReference(kind, ref string) error {
+	if ref == "" || ref == "." || ref == ".." || ref == eseries.NullRef ||
+		strings.TrimSpace(ref) != ref || strings.ContainsAny(ref, "/\\%") {
+		return fmt.Errorf("storage system returned an invalid %s identifier; request not sent", kind)
+	}
+	return nil
+}
 
 // The embedded Web Services API cannot filter collections by name, so objects are looked up
 // by fetching the collection and matching the user label.

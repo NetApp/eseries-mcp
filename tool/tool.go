@@ -15,7 +15,7 @@ type StoragePoolModify struct {
 	System            string            `json:"system_name" jsonschema:"storage system name"`
 	Operation         string            `json:"operation" jsonschema:"storage pool operation type (e.g., update, delete)"`
 	Name              string            `json:"pool_name" jsonschema:"storage pool name"`
-	DeleteVolumes     bool              `json:"delete_volumes,omitzero" jsonschema:"delete the volumes in the storage pool along with it. This parameter should be used with caution"`
+	DeleteVolumes     bool              `json:"delete_volumes,omitzero" jsonschema:"Required true for deletion even if the pool appears empty. Consents to deleting the pool and all its volumes including thin volumes"`
 	StoragePoolUpdate StoragePoolUpdate `json:"pool_update,omitzero" jsonschema:"update storage pool operation"`
 }
 
@@ -42,7 +42,7 @@ type VolumeModify struct {
 
 type VolumeUpdate struct {
 	NewName string `json:"new_volume_name,omitzero" jsonschema:"new volume name for rename operation"`
-	Size    string `json:"size,omitzero" jsonschema:"new, larger size of the volume (e.g., '20GB'). Volumes can be expanded but not shrunk"`
+	Size    string `json:"size,omitzero" jsonschema:"target size of the volume (e.g., '20GB'). The current size needs no expansion; smaller sizes are rejected"`
 }
 
 type HostPort struct {

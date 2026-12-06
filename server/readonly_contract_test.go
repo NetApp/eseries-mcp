@@ -189,6 +189,9 @@ func TestReadOnlyModeContract(t *testing.T) {
 			if o.ReadOnly && !tl.Annotations.ReadOnlyHint {
 				t.Errorf("read-only mode registered mutating tool %s", tl.Name)
 			}
+			if !tl.Annotations.ReadOnlyHint && tl.Annotations.IdempotentHint {
+				t.Errorf("mutating tool %s is incorrectly advertised as safe to repeat", tl.Name)
+			}
 		}
 		slices.Sort(names)
 		return names

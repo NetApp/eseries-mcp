@@ -2,8 +2,11 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
+
+const expandedVolumeResp = `[{"id":"vol-1","label":"mcptest_vol","capacity":"2147483648"}]`
 
 func TestVolumeContract(t *testing.T) {
 	runContractCases(t, []contractCase{
@@ -86,6 +89,7 @@ func TestVolumeContract(t *testing.T) {
 				systemsGET(),
 				list("/volumes", volumesResp),
 				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`},
+				list("/volumes", expandedVolumeResp),
 				{method: http.MethodPost, path: sysPath + "/volumes/vol-1", body: `{"name":"mcptest_vol2"}`},
 			},
 			wantText: "volume updated successfully",
@@ -111,10 +115,37 @@ func TestVolumeContract(t *testing.T) {
 				systemsGET(),
 				list("/volumes", volumesResp),
 				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`},
+				list("/volumes", expandedVolumeResp),
 				{method: http.MethodPost, path: sysPath + "/volumes/vol-1", body: `{"name":"mcptest_vol2"}`,
 					status: http.StatusUnprocessableEntity, resp: systemErr("The label is already in use.", "duplicateLabel")},
 			},
-			wantText: "volume=mcptest_vol was expanded, but renaming it failed",
+			wantText: "volume=mcptest_vol was expanded, but the rename did not complete as expected",
+			wantErr:  true,
+		},
+		{
+			name: "accepted expansion is not called complete or followed by a rename",
+			tool: "modify_volume",
+			args: args("volume_name", "mcptest_vol", "operation", "update", "volume_update", map[string]any{"new_volume_name": "mcptest_vol2", "size": "2GB"}),
+			eseries: []exchange{
+				systemsGET(),
+				list("/volumes", volumesResp),
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`,
+					status: http.StatusAccepted},
+			},
+			wantText: "accepted the request but completion is unconfirmed",
+			wantErr:  true,
+		},
+		{
+			name: "successful response with original capacity leaves rename pending",
+			tool: "modify_volume",
+			args: args("volume_name", "mcptest_vol", "operation", "update", "volume_update", map[string]any{"new_volume_name": "mcptest_vol2", "size": "2GB"}),
+			eseries: []exchange{
+				systemsGET(),
+				list("/volumes", volumesResp),
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`},
+				list("/volumes", volumesResp),
+			},
+			wantText: "requested size is unconfirmed",
 			wantErr:  true,
 		},
 		{
@@ -180,4 +211,44 @@ func TestVolumeContract(t *testing.T) {
 			wantErr:  true,
 		},
 	})
+}
+
+func TestVolumeRetryFinishesRenameWithoutReplayingExpansion(t *testing.T) {
+	input := args("volume_name", "mcptest_vol", "operation", "update", "volume_update", map[string]any{"new_volume_name": "mcptest_vol2", "size": "2GB"})
+	for _, tt := range []struct {
+		name, want string
+		initial    []exchange
+	}{
+		{
+			name: "rename rejected after confirmed expansion",
+			want: "was expanded",
+			initial: []exchange{
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`},
+				list("/volumes", expandedVolumeResp),
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1", body: `{"name":"mcptest_vol2"}`,
+					status: http.StatusUnprocessableEntity, resp: systemErr("The label is already in use.", "duplicateLabel")},
+			},
+		},
+		{
+			name: "expansion response lost",
+			want: "outcome is unknown",
+			initial: []exchange{
+				{method: http.MethodPost, path: sysPath + "/volumes/vol-1/expand", body: `{"sizeUnit":"bytes","expansionSize":"2147483648"}`,
+					disconnect: true},
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			steps := append([]exchange{systemsGET(), list("/volumes", volumesResp)}, tt.initial...)
+			steps = append(steps, list("/volumes", expandedVolumeResp),
+				exchange{method: http.MethodPost, path: sysPath + "/volumes/vol-1", body: `{"name":"mcptest_vol2"}`})
+			cs := newContractSession(t, steps)
+			if text, isErr := callTool(t, cs, "modify_volume", input); !isErr || !strings.Contains(text, tt.want) {
+				t.Fatalf("first call = %q, error=%t; want failure containing %q", text, isErr, tt.want)
+			}
+			if text, isErr := callTool(t, cs, "modify_volume", input); isErr || text != "volume updated successfully" {
+				t.Fatalf("retry = %q, error=%t; want successful rename", text, isErr)
+			}
+		})
+	}
 }
