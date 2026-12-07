@@ -16,7 +16,9 @@ It supports multi-system management, storage pool and volume lifecycle operation
 
 E-Series-MCP is open source, built with Go, and licensed under the [Apache License 2.0](LICENSE).
 
-To get started, check out our [documentation](docs/index.md) and install E-Series-MCP.
+## Get started with Docker
+
+Use the [Docker install guide](docs/install.md) to pull a published image or load a prebuilt CI image without building from source. Then configure your SANtricity connection and connect your MCP client.
 
 # Community
 

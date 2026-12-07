@@ -16,6 +16,6 @@ The first version of E-Series-MCP, an MCP server for NetApp E-Series and EF-Seri
 
 - :tophat: Deleting a storage pool requires explicit `delete_volumes: true` consent, even for an apparently empty pool. A combined resize and rename waits for the requested capacity to be observed before renaming; an unconfirmed write is not replayed.
 
-- :hammer: Offline tests run without an array. The optional Jenkins smoke job tests the exact archived image on a dedicated array; publishing is separately opt-in.
+- :hammer: Offline tests run without an array. GitHub Actions builds a downloadable Docker image for `main` and pull requests. Live smoke is a manual step on the author's or reviewer's own array before merge. Publishing the image, chart, and docs is a separate manual workflow.
 
 - :closed_book: See the [installation guide](docs/install.md), [MCP tools](docs/tools.md), and [usage examples](docs/examples.md) in this repository.
