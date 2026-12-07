@@ -81,7 +81,7 @@ From the repository root, using Bash or Zsh:
   export MCP_URL
   just ci-preflight
   for attempt in {1..20}; do
-    if curl --fail --silent --max-time 2 "$MCP_URL/health" >/dev/null; then
+    if curl --noproxy '*' --fail --silent --max-time 2 "$MCP_URL/health" >/dev/null; then
       break
     fi
     if [ "$attempt" -eq 20 ]; then
