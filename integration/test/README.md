@@ -98,8 +98,39 @@ Post the Actions run link, array model and SANtricity OS version, and test resul
 
 ### Publishing
 
-The Image workflow can be run manually to publish. Image, chart, and docs publishing are separate options and are off by default, including for the default `nightly` version. Publishing uses the workflow's `GITHUB_TOKEN`:
+The [Image workflow](https://github.com/NetApp/eseries-mcp/actions/workflows/image.yml)
+archives the PR/push image only after starting it without network or storage
+access. This is a startup check, not a substitute for the live-array smoke
+above. The daily schedule builds and verifies `nightly` from `main`; the
+schedule never publishes a stable version, a chart, or docs.
 
-- `publish_image` pushes `ghcr.io/netapp/eseries-mcp:<version>`. `overwrite_latest` also updates `latest`.
-- `publish_chart` pushes `oci://ghcr.io/netapp/charts/eseries-mcp`. `nightly` is published as chart version `1.0.0-nightly`; any other chart version must be SemVer.
-- `publish_docs` pushes that version to `gh-pages`. It does not publish a `latest` docs alias or configure or trigger a GitHub Pages site deployment.
+Run the workflow manually to choose any of the following options. They are off
+by default. Registry writes run from `main` or a `release/**` branch and are
+serialized across refs.
+
+- `publish_image` pushes `ghcr.io/netapp/eseries-mcp:<version>`. The
+  publishing run must pull the candidate back from GHCR, match its digest,
+  binary version, and source revision, and pass the offline startup check.
+  Versioned tags other than `nightly` are not overwritten.
+- `overwrite_latest` is the explicit promotion switch for a stable `X.Y.Z`
+  version. `latest` is reserved and cannot be entered as the version. The
+  workflow copies the exact verified manifest to `latest` and refuses to
+  roll back a newer stable version on a retry.
+- `existing_digest` verifies an existing `version` tag against its `sha256:…`
+  digest without a rebuild or image write. Use it alone for a read-only
+  recheck, or with an explicit promotion, chart, or docs option to continue
+  a release. Leave `publish_image` off in this mode.
+- `publish_chart` requires a verified image in the same run. It packages the
+  official chart at that image's source commit, pushes to
+  `oci://ghcr.io/netapp/charts/eseries-mcp`, and pulls and renders the chart.
+  The chart version is `1.0.0-nightly` for `nightly`, otherwise the supplied
+  Docker-compatible SemVer. If package access is denied, check that the
+  private chart has granted Actions access to `NetApp/eseries-mcp`.
+- `publish_docs` builds a versioned site from the selected source and uploads
+  it as a private Actions artifact. There is no `gh-pages` push or Pages
+  deployment. See [Release Notes](../../docs/release-notes.md#versioned-documentation)
+  for how to view it.
+
+If nightly publication fails, dispatch a fresh `nightly` run from `main`:
+a re-run of an old workflow cannot replace a newer nightly. Once a stable
+release is verified, record its source tag and image digest in GitHub Releases.
