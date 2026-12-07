@@ -1,6 +1,6 @@
 # Installation
 
-Get started with Docker: [pull a published image](#pull-a-published-image) or [load a prebuilt CI image](#load-a-prebuilt-ci-image). Neither path requires Go or a source checkout.
+Get started by pulling the [prebuilt Docker image](#pull-a-published-image). You don't need Go or a source checkout.
 
 For Kubernetes deployments, use the Helm chart documented in [Deploy on Kubernetes with Helm](helm.md).
 
@@ -8,20 +8,20 @@ For Kubernetes deployments, use the Helm chart documented in [Deploy on Kubernet
 
 ### Pull a Published Image
 
-If you have access to a published tag in `ghcr.io/netapp/eseries-mcp`, pull it below. If you don't have a tag, [load a prebuilt CI image](#load-a-prebuilt-ci-image) instead.
+E-Series-MCP publishes `linux/amd64` images to GitHub Container Registry:
 
-For a private package on GitHub Container Registry, sign in with your GitHub username and a personal access token (classic) with `read:packages` and access to the package:
+- `ghcr.io/netapp/eseries-mcp:latest` — stable build; start here.
+- `ghcr.io/netapp/eseries-mcp:nightly` — development build.
+
+The package is private. Sign in with your GitHub username and a personal access token (classic) with `read:packages`; your account also needs read access to the package. On ARM hosts, Docker needs amd64 emulation.
 
 ```bash
 docker login ghcr.io
-```
-
-Replace `YOUR_PUBLISHED_TAG` with an available tag and pull the image. Keep the same shell for the commands below.
-
-```bash
-ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp:YOUR_PUBLISHED_TAG
+ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp:latest
 docker pull "$ESERIES_MCP_IMAGE"
 ```
+
+Keep the same shell for [MCP Client Integration](#mcp-client-integration). If you have repository access but cannot pull from GHCR, [load a prebuilt CI image](#load-a-prebuilt-ci-image).
 
 ### Load a Prebuilt CI Image
 

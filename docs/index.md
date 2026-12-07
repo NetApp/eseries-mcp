@@ -51,6 +51,6 @@ graph LR
 
 ## Next Steps
 
-- [Get started with Docker](install.md) using a published image or a prebuilt CI download
+- [Get started with Docker](install.md) using the prebuilt `latest` image
 - [Configure Environment Variables](install.md#configuration)
 - Try the [Usage Examples](examples.md)
