@@ -18,7 +18,7 @@ E-Series-MCP is open source, built with Go, and licensed under the [Apache Licen
 
 ## Get started with Docker
 
-Use the [Docker install guide](docs/install.md) to pull a published image or load a prebuilt CI image without building from source. Then configure your SANtricity connection and connect your MCP client.
+Start with `ghcr.io/netapp/eseries-mcp:latest`—no source build required. The [Docker install guide](docs/install.md) covers registry sign-in, SANtricity configuration, and connecting your MCP client.
 
 # Community
 
