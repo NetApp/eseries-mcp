@@ -51,6 +51,6 @@ graph LR
 
 ## Next Steps
 
-- [Install the MCP Server](install.md)
+- [Get started with Docker](install.md) using a published image or a prebuilt CI download
 - [Configure Environment Variables](install.md#configuration)
 - Try the [Usage Examples](examples.md)

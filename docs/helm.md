@@ -26,7 +26,7 @@ For registry images, use the registry-qualified repository and an available tag.
 
 The server can start with no storage systems configured. To connect it to real systems, set `eseriesConfig.data`, `eseriesConfig.existingSecret`, or `externalSecret.enabled` as described below.
 
-If your team has published the chart through Jenkins, the OCI destination is `oci://ghcr.io/netapp/charts/eseries-mcp`. Use an available chart version (the publishing job maps `nightly` to `1.0.0-nightly`; for releases it uses the supplied SemVer version). Chart and image publishing are separate options. A published chart does not guarantee that its default image tag has also been published.
+If the chart has been published by the release workflow, the OCI destination is `oci://ghcr.io/netapp/charts/eseries-mcp`. Use an available chart version (the workflow maps `nightly` to `1.0.0-nightly`; for releases it uses the supplied SemVer version). Chart and image publishing are separate options. A published chart does not guarantee that its default image tag has also been published.
 
 ```bash
 chart_version=1.0.0-nightly # Replace with an available version.

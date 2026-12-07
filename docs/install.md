@@ -1,20 +1,14 @@
 # Installation
 
-Run the E-Series MCP server from a Docker container image. You can also build it from source.
+Get started with Docker: [pull a published image](#pull-a-published-image) or [load a prebuilt CI image](#load-a-prebuilt-ci-image). Neither path requires Go or a source checkout.
 
 For Kubernetes deployments, use the Helm chart documented in [Deploy on Kubernetes with Helm](helm.md).
 
 ## Container Images
 
-Use a published image tag your account can access:
+### Pull a Published Image
 
-| Image | Description |
-|-------|-------------|
-| `ghcr.io/netapp/eseries-mcp:<published-tag>` | Registry destination for an image published by the optional Jenkins job. |
-
-!!! note "Image availability"
-
-    No pullable tag is currently verified. The Docker pull-and-run path requires a published image you can access. If you don't have one, [build the image from source](#building-from-source) and skip the pull.
+If you have access to a published tag in `ghcr.io/netapp/eseries-mcp`, pull it below. If you don't have a tag, [load a prebuilt CI image](#load-a-prebuilt-ci-image) instead.
 
 For a private package on GitHub Container Registry, sign in with your GitHub username and a personal access token (classic) with `read:packages` and access to the package:
 
@@ -29,11 +23,24 @@ ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp:YOUR_PUBLISHED_TAG
 docker pull "$ESERIES_MCP_IMAGE"
 ```
 
+### Load a Prebuilt CI Image
+
+If you have read access to the repository, open a successful `main` push run in the [Image workflow](https://github.com/NetApp/eseries-mcp/actions/workflows/image.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and download `eseries-mcp-image` from the run's **Artifacts** section. No registry login is needed. The artifact is a `linux/amd64` image; on ARM hosts, Docker needs amd64 emulation.
+
+Extract the download and run these commands from the extracted directory:
+
+```bash
+docker load --input image.tar &&
+  ESERIES_MCP_IMAGE=$(sed -n 's/^tag=//p' image-tag.txt)
+```
+
+Keep the same shell for the server setup below. If there is no successful run yet or the artifact has expired (artifacts are retained for 14 days), [build from source](#building-from-source).
+
 ## MCP Client Integration
 
 To integrate the E-Series MCP server with an MCP client such as GitHub Copilot in VS Code, configure your `mcp.json` file to connect to the server.
 
-After pulling or building the image, create `eseries.yaml` as described in [Configuration File](#configuration-file). From the directory containing that file, start the E-Series MCP server:
+After pulling, loading, or building the image, create `eseries.yaml` as described in [Configuration File](#configuration-file). From the directory containing that file, start the E-Series MCP server:
 
 ```bash
 docker run -d \
