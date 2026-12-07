@@ -9,10 +9,12 @@ on:
     branches:
       - main
       - 'release/**'
+  schedule:
+    - cron: '53 6 * * *' # Daily UTC; never promotes latest
   workflow_dispatch:
     inputs:
       version:
-        description: Image tag. Use a SemVer version when publishing a release chart.
+        description: Versioned image tag (not latest)
         required: true
         default: nightly
         type: string
@@ -22,24 +24,28 @@ on:
         default: false
         type: boolean
       overwrite_latest:
-        description: Also update the latest tag when publishing the image
+        description: Promote the verified stable version to latest
         required: true
         default: false
         type: boolean
       publish_chart:
-        description: Publish the Helm chart to GHCR
+        description: Publish and pull back the Helm chart for the verified image
         required: true
         default: false
         type: boolean
       publish_docs:
-        description: Publish this version of the docs to gh-pages
+        description: Upload versioned docs as a private Actions artifact
         required: true
         default: false
         type: boolean
+      existing_digest:
+        description: Verify an already published version by sha256 digest instead of rebuilding
+        required: false
+        type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.publish_image || inputs.overwrite_latest || inputs.publish_chart) && 'eseries-registry-release' || format('{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -52,7 +58,7 @@ jobs:
     outputs:
       image_id: ${{ steps.image.outputs.image_id }}
       local_image: ${{ steps.image.outputs.local_image }}
-      version: ${{ steps.image.outputs.version }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -63,63 +69,91 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Read environment file
-        run: cat .go.env >> "$GITHUB_ENV"
-
-      - name: Build image
-        id: image
+      - name: Validate release inputs
+        id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
-          COMMIT: ${{ github.sha }}
           PUBLISH_IMAGE: ${{ inputs.publish_image }}
           OVERWRITE_LATEST: ${{ inputs.overwrite_latest }}
           PUBLISH_CHART: ${{ inputs.publish_chart }}
+          EXISTING_DIGEST: ${{ inputs.existing_digest }}
         run: |
-          set -eu
-          if [ "$EVENT_NAME" = workflow_dispatch ]; then
-            if ! printf '%s' "$INPUT_VERSION" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'; then
-              echo "version must be a valid Docker tag"
-              exit 1
-            fi
-            if [ "$OVERWRITE_LATEST" = true ] && [ "$PUBLISH_IMAGE" != true ]; then
-              echo "overwrite_latest requires publish_image"
-              exit 1
-            fi
-            if [ "$PUBLISH_CHART" = true ] && [ "$INPUT_VERSION" != nightly ] &&
-              ! printf '%s' "$INPUT_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
-              echo "publish_chart requires nightly or a SemVer version"
-              exit 1
-            fi
+          set -euo pipefail
+          stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          prerelease='(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)'
+          chart_version="${stable%\$}(-$prerelease(\.$prerelease)*)?$"
+          version=ci
+          if [[ "$EVENT_NAME" == schedule ]]; then
+            version=nightly
+          elif [[ "$EVENT_NAME" == workflow_dispatch ]]; then
             version="$INPUT_VERSION"
-          else
-            version=ci
+            if [[ ! "$version" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || "${version,,}" == latest ]]; then
+              echo "version must be a Docker tag other than latest"
+              exit 1
+            fi
+            if [[ -n "$EXISTING_DIGEST" && ( ! "$EXISTING_DIGEST" =~ ^sha256:[a-f0-9]{64}$ || "$PUBLISH_IMAGE" == true ) ]]; then
+              echo "existing_digest must be a sha256 digest and cannot be combined with publish_image"
+              exit 1
+            fi
+            if [[ "$OVERWRITE_LATEST" == true && ! "$version" =~ $stable ]]; then
+              echo "overwrite_latest requires a stable X.Y.Z version"
+              exit 1
+            fi
+            if [[ ( "$OVERWRITE_LATEST" == true || "$PUBLISH_CHART" == true ) &&
+              "$PUBLISH_IMAGE" != true && -z "$EXISTING_DIGEST" ]]; then
+              echo "Promotion or chart publication requires publish_image or existing_digest"
+              exit 1
+            fi
+            if [[ "$PUBLISH_CHART" == true && "$version" != nightly && ! "$version" =~ $chart_version ]]; then
+              echo "publish_chart requires nightly or a Docker-compatible SemVer version"
+              exit 1
+            fi
+            if [[ ( "$PUBLISH_IMAGE" == true || "$OVERWRITE_LATEST" == true || "$PUBLISH_CHART" == true ) &&
+              "$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != refs/heads/release/* ]]; then
+              echo "Registry writes are only supported from main or release branches"
+              exit 1
+            fi
           fi
-          short=$(printf '%s' "$COMMIT" | cut -c1-12)
-          local_image="eseries-mcp-ci:${short}-${GITHUB_RUN_ID}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Read environment file
+        if: ${{ !inputs.existing_digest }}
+        run: cat .go.env >> "$GITHUB_ENV"
+
+      - name: Build and start image offline
+        id: image
+        if: ${{ !inputs.existing_digest }}
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          local_image="eseries-mcp-ci:${COMMIT:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           docker build --platform linux/amd64 \
             --build-arg "GO_VERSION=$GO_VERSION" \
-            --build-arg "VERSION=$version" \
+            --build-arg "VERSION=$VERSION" \
             --build-arg "COMMIT=$COMMIT" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$COMMIT" \
-            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.version=$VERSION" \
             -t "$local_image" .
           image_id="$(docker image inspect --format '{{.Id}}' "$local_image")"
+          bash .github/scripts/smoke-image.sh "$local_image" "$VERSION" "$COMMIT"
           {
             echo "image_id=$image_id"
             echo "local_image=$local_image"
-            echo "version=$version"
           } >> "$GITHUB_OUTPUT"
 
       - name: Archive image
+        if: ${{ !inputs.existing_digest }}
         env:
           LOCAL_IMAGE: ${{ steps.image.outputs.local_image }}
           IMAGE_ID: ${{ steps.image.outputs.image_id }}
-          VERSION: ${{ steps.image.outputs.version }}
+          VERSION: ${{ steps.plan.outputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          set -eu
+          set -euo pipefail
           docker save "$LOCAL_IMAGE" -o image.tar
           printf 'tag=%s\nimage_id=%s\nversion=%s\ncommit=%s\n' \
             "$LOCAL_IMAGE" "$IMAGE_ID" "$VERSION" "$COMMIT" > image-tag.txt
@@ -133,6 +167,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload image
+        if: ${{ !inputs.existing_digest }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: eseries-mcp-image
@@ -144,14 +179,16 @@ jobs:
           if-no-files-found: error
 
   publish-image:
-    name: Publish image
+    name: Publish candidate image
     needs: build
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_image }}
+    if: ${{ github.event_name == 'schedule' || inputs.publish_image }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -164,88 +201,118 @@ jobs:
           name: eseries-mcp-image
           path: image-archive
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: source
+
       - name: Push image
+        id: push
         env:
           LOCAL_IMAGE: ${{ needs.build.outputs.local_image }}
           IMAGE_ID: ${{ needs.build.outputs.image_id }}
           VERSION: ${{ needs.build.outputs.version }}
           COMMIT: ${{ github.sha }}
-          OVERWRITE_LATEST: ${{ inputs.overwrite_latest }}
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set +x
-          set -eu
-          docker load -i image-archive/image.tar
-          [ "$(docker image inspect --format '{{.Id}}' "$LOCAL_IMAGE")" = "$IMAGE_ID" ]
-          metadata="$(docker run --rm --network none "$IMAGE_ID" --version)"
-          case "$metadata" in
-            "eseries-mcp version $VERSION (commit $COMMIT)"*) ;;
-            *) echo "Loaded image version or commit does not match the build"; exit 1 ;;
-          esac
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          docker tag "$LOCAL_IMAGE" "ghcr.io/netapp/eseries-mcp:$VERSION"
-          docker push "ghcr.io/netapp/eseries-mcp:$VERSION"
-          if [ "$OVERWRITE_LATEST" = true ]; then
-            docker tag "$LOCAL_IMAGE" ghcr.io/netapp/eseries-mcp:latest
-            docker push ghcr.io/netapp/eseries-mcp:latest
+          set -euo pipefail
+          if [[ "$VERSION" == nightly ]]; then
+            main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+            if [[ "$GITHUB_REF" != refs/heads/main || "$COMMIT" != "$main" || "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+              echo "Nightly must be a fresh run for current main; dispatch again to retry publication"
+              exit 1
+            fi
           fi
+          docker load -i image-archive/image.tar
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash source/.github/scripts/registry-image.sh push "$VERSION" "$LOCAL_IMAGE" "$IMAGE_ID"
 
   verify-image:
-    name: Verify published image
+    name: Pull and start the published candidate
     needs: [build, publish-image]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.publish-image.result == 'success' || (inputs.existing_digest && needs.publish-image.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       packages: read
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+      commit: ${{ steps.verify.outputs.commit }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
-      - name: Pull and run the published tags
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify registry digest, identity, and health
+        id: verify
         env:
           IMAGE_ID: ${{ needs.build.outputs.image_id }}
           VERSION: ${{ needs.build.outputs.version }}
-          COMMIT: ${{ github.sha }}
-          OVERWRITE_LATEST: ${{ inputs.overwrite_latest }}
-          GHCR_USER: ${{ github.actor }}
+          COMMIT: ${{ !inputs.existing_digest && github.sha || '' }}
+          DIGEST: ${{ needs.publish-image.outputs.digest || inputs.existing_digest }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -eu
-          registry=ghcr.io/netapp/eseries-mcp
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          verify() {
-            image="$registry:$1"
-            docker pull --platform linux/amd64 "$image"
-            [ "$(docker image inspect --format '{{.Id}}' "$image")" = "$IMAGE_ID" ]
-            metadata="$(docker run --rm --pull=never --network none "$image" --version)"
-            case "$metadata" in
-              "eseries-mcp version $VERSION (commit $COMMIT)"*) ;;
-              *) echo "Published image version or commit does not match the build"; exit 1 ;;
-            esac
-          }
-          verify "$VERSION"
-          if [ "$OVERWRITE_LATEST" = true ] && [ "$VERSION" != latest ]; then
-            verify latest
-          fi
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash .github/scripts/registry-image.sh verify "$VERSION" "$DIGEST" "$COMMIT" "$IMAGE_ID"
 
-          temp="$(mktemp -d)"
-          container=""
-          trap 'if [ -n "$container" ]; then docker rm -f "$container" >/dev/null 2>&1 || true; fi; rm -rf "$temp"' EXIT
-          printf 'Pollers: {}\n' > "$temp/eseries.yaml"
-          container="$(docker run --rm -d --pull=never -p 127.0.0.1::8083 \
-            --mount "type=bind,source=$temp/eseries.yaml,target=/opt/mcp/eseries.yaml,readonly" \
-            "$registry:$VERSION" start --host 0.0.0.0 --port 8083 --read-only)"
-          url="http://$(docker port "$container" 8083/tcp)/health"
-          curl --noproxy '*' --fail --silent --show-error --retry-all-errors \
-            --retry 10 --retry-delay 1 --max-time 2 "$url"
+      - name: Report current latest and OCI chart availability
+        if: ${{ inputs.existing_digest && !inputs.publish_chart }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          docker buildx imagetools inspect ghcr.io/netapp/eseries-mcp:latest --format 'Current latest: {{.Manifest.Digest}}' \
+            || echo 'This repository token could not resolve latest in GHCR.'
+          chart_version="$VERSION"
+          [[ "$VERSION" != nightly ]] || chart_version=1.0.0-nightly
+          if visibility="$(gh api 'orgs/NetApp/packages/container/charts%2Feseries-mcp' --jq .visibility 2>&1)"; then
+            echo "Chart package visibility: $visibility"
+          else
+            printf 'Chart package metadata unavailable: %s\n' "$visibility"
+          fi
+          docker buildx imagetools inspect "ghcr.io/netapp/charts/eseries-mcp:$chart_version" \
+            || echo 'This repository token could not resolve the chart version in GHCR.'
+
+  promote:
+    name: Promote verified stable digest to latest
+    needs: [build, verify-image]
+    if: ${{ !cancelled() && needs.verify-image.result == 'success' && inputs.overwrite_latest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Copy the verified manifest without rebuilding
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          DIGEST: ${{ needs.verify-image.outputs.digest }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash .github/scripts/registry-image.sh promote "$VERSION" "$DIGEST"
 
   publish-chart:
     name: Publish chart
-    needs: build
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_chart }}
+    needs: [build, verify-image]
+    if: ${{ !cancelled() && needs.verify-image.result == 'success' && inputs.publish_chart }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -261,36 +328,30 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Push chart
+      - name: Check out the verified image source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: release-source
+          ref: ${{ needs.verify-image.outputs.commit }}
+
+      - name: Publish and pull back the private chart
         env:
           VERSION: ${{ needs.build.outputs.version }}
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ needs.verify-image.outputs.digest }}
+          COMMIT: ${{ needs.verify-image.outputs.commit }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set +x
-          set -eu
-          curl --fail --silent --show-error --output helm.tgz \
-            https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz
-          echo "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  helm.tgz" | sha256sum -c
-          tar -xzf helm.tgz
-          install linux-amd64/helm "$RUNNER_TEMP/helm"
-          chart_version="$VERSION"
-          if [ "$VERSION" = nightly ]; then chart_version=1.0.0-nightly; fi
-          "$RUNNER_TEMP/helm" package charts/eseries-mcp --version "$chart_version" \
-            --app-version "$VERSION" --destination "$RUNNER_TEMP"
-          printf '%s' "$GHCR_TOKEN" | "$RUNNER_TEMP/helm" registry login ghcr.io \
-            -u "$GHCR_USER" --password-stdin
-          "$RUNNER_TEMP/helm" push "$RUNNER_TEMP/eseries-mcp-$chart_version.tgz" \
-            oci://ghcr.io/netapp/charts
+          set -euo pipefail
+          bash .github/scripts/install-helm.sh "$RUNNER_TEMP/helm"
+          bash .github/scripts/publish-chart.sh "$RUNNER_TEMP/helm" release-source/charts/eseries-mcp \
+            "$VERSION" "$DIGEST" "$COMMIT"
 
-  publish-docs:
-    name: Publish docs
-    needs: build
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_docs }}
+  check-chart:
+    name: Lint and render Helm chart offline
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write
+    timeout-minutes: 10
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -299,10 +360,44 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Deploy docs version
+      - name: Validate source chart without a cluster
+        run: |
+          set -euo pipefail
+          bash .github/scripts/install-helm.sh "$RUNNER_TEMP/helm"
+          bash .github/scripts/check-chart.sh "$RUNNER_TEMP/helm" charts/eseries-mcp nightly
+
+  docs:
+    name: Build docs offline
+    needs: [build, verify-image]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push' ||
+      (inputs.publish_docs && needs.build.result == 'success' &&
+      (!inputs.existing_digest || needs.verify-image.result == 'success'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.verify-image.outputs.commit || github.sha }}
+
+      - name: Install documentation tools and check internal links
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/pip" install --disable-pip-version-check \
+            mike==2.2.0 mkdocs==1.6.1 mkdocs-material==9.7.7
+          "$RUNNER_TEMP/docs/bin/mkdocs" build --strict --site-dir "$RUNNER_TEMP/mkdocs-check"
+
+      - name: Render a versioned site locally (no Pages deployment)
+        if: ${{ inputs.publish_docs }}
         env:
           VERSION: ${{ needs.build.outputs.version }}
           GIT_AUTHOR_NAME: eseries-mcp
@@ -310,15 +405,17 @@ jobs:
           GIT_COMMITTER_NAME: eseries-mcp
           GIT_COMMITTER_EMAIL: eseries-mcp@users.noreply.github.com
         run: |
-          set -eu
-          python3 -m venv "$RUNNER_TEMP/docs"
-          "$RUNNER_TEMP/docs/bin/pip" install --disable-pip-version-check \
-            mike==2.2.0 mkdocs-material==9.8.2
-          status=0
-          git ls-remote --exit-code --heads origin gh-pages >/dev/null || status=$?
-          if [ "$status" -eq 0 ]; then
-            git fetch origin gh-pages:gh-pages
-          elif [ "$status" -ne 2 ]; then
-            exit "$status"
-          fi
-          "$RUNNER_TEMP/docs/bin/mike" deploy --push --update-aliases "$VERSION"
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/docs/bin:$PATH"
+          mike deploy --branch docs-build "$VERSION"
+          mike set-default --branch docs-build "$VERSION"
+          git archive --format=zip --output "$RUNNER_TEMP/eseries-mcp-docs.zip" docs-build
+
+      - name: Upload versioned docs
+        if: ${{ inputs.publish_docs }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eseries-mcp-docs-${{ needs.build.outputs.version }}
+          path: ${{ runner.temp }}/eseries-mcp-docs.zip
+          overwrite: true
+          if-no-files-found: error

@@ -26,12 +26,21 @@ For registry images, use the registry-qualified repository and an available tag.
 
 The server can start with no storage systems configured. To connect it to real systems, set `eseriesConfig.data`, `eseriesConfig.existingSecret`, or `externalSecret.enabled` as described below.
 
-If the chart has been published by the release workflow, the OCI destination is `oci://ghcr.io/netapp/charts/eseries-mcp`. Use an available chart version (the workflow maps `nightly` to `1.0.0-nightly`; for releases it uses the supplied SemVer version). Chart and image publishing are separate options. A published chart does not guarantee that its default image tag has also been published.
+When the release workflow publishes a chart, it verifies the corresponding
+image first. The private OCI destination is
+`oci://ghcr.io/netapp/charts/eseries-mcp`. Use a chart version listed in the
+release or a successful publishing run (`nightly` maps to `1.0.0-nightly`
+when opted in). If no chart was published for your version, use
+`charts/eseries-mcp` from that source tag and set `image.tag` to the version.
 
 ```bash
-chart_version=1.0.0-nightly # Replace with an available version.
+printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_USER" --password-stdin
+chart_version='<published-chart-version>'
 helm install my-release oci://ghcr.io/netapp/charts/eseries-mcp --version "$chart_version"
 ```
+
+The Helm login authenticates the chart pull only. Configure `imagePullSecrets`
+separately so Kubernetes can pull the private image.
 
 ## Configuration
 
