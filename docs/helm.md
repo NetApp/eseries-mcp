@@ -1,6 +1,6 @@
 # Deploy on Kubernetes with Helm
 
-The E-Series-MCP Helm chart is in this repository at `charts/eseries-mcp`.
+Install the published E-Series-MCP Helm chart without cloning this repository or building an image.
 
 ## Prerequisites
 
@@ -15,32 +15,37 @@ The E-Series-MCP Helm chart is in this repository at `charts/eseries-mcp`.
 
 ## Installing
 
-From the repository root, set `image.repository` and `image.tag` to an image your nodes can access. This example uses a local image already loaded into the cluster:
+The [26.12.0 release](https://github.com/NetApp/eseries-mcp/releases/tag/26.12.0)
+has a published Helm chart that defaults to the matching `ghcr.io/netapp/eseries-mcp:26.12.0`
+image. Both packages are private. Set `GITHUB_USER` to your GitHub username
+and `GHCR_TOKEN` to a personal access token (classic) with `read:packages`;
+your account also needs read access to both packages.
+
+Helm's registry login authenticates the chart pull only. Create a
+[registry pull Secret](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
+in the release namespace so Kubernetes can pull the image. This example uses
+an existing Secret named `ghcr-pull`.
+
+```bash
+printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_USER" --password-stdin
+helm install my-release oci://ghcr.io/netapp/charts/eseries-mcp \
+  --version 26.12.0 --set 'imagePullSecrets[0].name=ghcr-pull'
+```
+
+See the [chart package](https://github.com/orgs/NetApp/packages/container/package/charts%2Feseries-mcp)
+for available versions. If you have release access but cannot pull the OCI chart,
+download `eseries-mcp-26.12.0.tgz` from the release and use that file in place of
+the OCI URL and `--version`. Kubernetes still needs access to the image.
+
+To develop from a local checkout with an image already loaded into the cluster:
 
 ```bash
 helm install my-release ./charts/eseries-mcp \
   --set image.repository=eseries-mcp --set-string image.tag=local --set image.pullPolicy=Never
 ```
 
-For registry images, use the registry-qualified repository and an available tag. Set `imagePullSecrets` to the names of Kubernetes Secrets if the registry requires authentication. The source chart defaults to `ghcr.io/netapp/eseries-mcp` with a tag taken from `appVersion` (`nightly` in the source chart), but that default does not guarantee a published image.
-
-The server can start with no storage systems configured. To connect it to real systems, set `eseriesConfig.data`, `eseriesConfig.existingSecret`, or `externalSecret.enabled` as described below.
-
-When the release workflow publishes a chart, it verifies the corresponding
-image first. The private OCI destination is
-`oci://ghcr.io/netapp/charts/eseries-mcp`. Use a chart version listed in the
-release or a successful publishing run (`nightly` maps to `1.0.0-nightly`
-when opted in). If no chart was published for your version, use
-`charts/eseries-mcp` from that source tag and set `image.tag` to the version.
-
-```bash
-printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_USER" --password-stdin
-chart_version='<published-chart-version>'
-helm install my-release oci://ghcr.io/netapp/charts/eseries-mcp --version "$chart_version"
-```
-
-The Helm login authenticates the chart pull only. Configure `imagePullSecrets`
-separately so Kubernetes can pull the private image.
+The server can start with no storage systems configured. To connect it to real
+systems, use one of the methods in [Configuration](#configuration).
 
 ## Configuration
 
