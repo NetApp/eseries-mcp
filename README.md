@@ -1,5 +1,8 @@
 # What is NetApp E-Series-MCP?
 
+> [!IMPORTANT]
+> **E-Series MCP is in preview.** Features and configuration may change.
+
 > E-Series-MCP is NetApp's Model Context Protocol server for E-Series and EF-Series.
 
 The E-Series Model Context Protocol (MCP) server gives clients such as GitHub Copilot in VS Code access to your NetApp E-Series and EF-Series storage systems. Use it to automate self-service provisioning and lifecycle management.
