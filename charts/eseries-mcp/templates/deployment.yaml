@@ -1,3 +1,4 @@
+{{/* © 2026 NetApp, Inc. */ -}}
 {{- include "eseries-mcp.validate" . -}}
 {{- $inline := include "eseries-mcp.inlineConfig" . | fromJson -}}
 {{- $nativeTLS := ne $inline.Tls nil -}}

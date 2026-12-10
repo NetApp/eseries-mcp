@@ -1,4 +1,6 @@
 #!/usr/bin/env just --justfile
+# © 2026 NetApp, Inc.
+
 
 VERSION      := `date +%Y.%m.%d | cut -c 3-`
 COMMIT       := if env_var_or_default("BUILD_COMMIT", "") != "" { env_var("BUILD_COMMIT") } else { `git rev-parse --short HEAD 2>/dev/null || echo HEAD` }

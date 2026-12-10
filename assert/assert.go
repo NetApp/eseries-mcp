@@ -1,3 +1,5 @@
+// © 2026 NetApp, Inc.
+
 package assert
 
 // Inspired by https://www.alexedwards.net/blog/the-9-go-test-assertions-i-use

@@ -1,3 +1,5 @@
+// © 2026 NetApp, Inc.
+
 package config
 
 import (

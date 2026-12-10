@@ -1,4 +1,6 @@
 #!/bin/bash
+# © 2026 NetApp, Inc.
+
 # Example credentials script for eseries-mcp
 # This script receives the storage system address as $1 and optionally the username as $2
 # It must output YAML to stdout with a password or an authToken, and optionally a username

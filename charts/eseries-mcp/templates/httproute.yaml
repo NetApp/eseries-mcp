@@ -1,3 +1,4 @@
+{{/* © 2026 NetApp, Inc. */ -}}
 {{- if .Values.httpRoute.enabled -}}
 {{- $fullName := include "eseries-mcp.fullname" . -}}
 {{- $svcPort := .Values.service.port -}}

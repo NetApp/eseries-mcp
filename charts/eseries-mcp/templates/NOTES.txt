@@ -1,3 +1,4 @@
+{{/* © 2026 NetApp, Inc. */ -}}
 E-Series MCP Server has been deployed.
 
 {{- if and (not .Values.eseriesConfig.existingSecret) (not .Values.eseriesConfig.data) (not .Values.externalSecret.enabled) }}

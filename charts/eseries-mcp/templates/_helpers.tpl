@@ -1,3 +1,4 @@
+{{/* © 2026 NetApp, Inc. */ -}}
 {{/*
 Expand the name of the chart.
 */}}

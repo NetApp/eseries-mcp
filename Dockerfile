@@ -1,3 +1,5 @@
+# © 2026 NetApp, Inc.
+
 # Release builds pass GO_VERSION from .go.env.
 ARG GO_VERSION=1.27.4
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS builder

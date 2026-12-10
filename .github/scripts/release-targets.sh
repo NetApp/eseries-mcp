@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# © 2026 NetApp, Inc.
+
 # Shared by the registry scripts, with no side effects on the packages.
 case "${RELEASE_CHANNEL:-private}" in
   private)

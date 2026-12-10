@@ -1,3 +1,5 @@
+// © 2026 NetApp, Inc.
+
 export default {
     extends: ['@commitlint/config-conventional'],
     rules: {

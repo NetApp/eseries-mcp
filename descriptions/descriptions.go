@@ -1,3 +1,5 @@
+// © 2026 NetApp, Inc.
+
 package descriptions
 
 const Instructions = `You are a NetApp storage infrastructure expert specializing in E-Series (SANtricity) block storage management.

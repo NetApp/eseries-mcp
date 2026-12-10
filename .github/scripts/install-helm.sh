@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# © 2026 NetApp, Inc.
+
 set -euo pipefail
 
 temp="$(mktemp -d)"
