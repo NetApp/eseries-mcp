@@ -27,10 +27,11 @@ helm install my-release oci://ghcr.io/netapp/preview/charts/eseries-mcp \
   --version 26.12.1-preview.1
 ```
 
-The preview chart starts with read-only MCP tools and no storage systems
-configured. To connect it to arrays, use a SANtricity `storage.monitor` account
-and follow [Configuration](#configuration). If the preview packages have not
-been published, use the authorized private or local paths below.
+The preview chart registers both read and write MCP tools by default, with no
+storage systems configured. To connect it to arrays, follow
+[Configuration](#configuration) and choose the
+[SANtricity role](#storage-access-and-read-only-mode) you need. If the preview
+packages have not been published, use the authorized private or local paths below.
 
 ### Install the Private Chart
 
@@ -55,7 +56,7 @@ See the [chart package](https://github.com/orgs/NetApp/packages/container/packag
 for available versions. If you have release access but cannot pull the OCI chart,
 download `eseries-mcp-26.12.0.tgz` from the release and use that file in place of
 the OCI URL and omit `--version`. Kubernetes still needs access to the image.
-This older chart predates the read-only default; keep the explicit `--read-only` argument.
+This example passes `--read-only` to register only read tools.
 
 ### Install from a Local Checkout
 
@@ -174,15 +175,23 @@ If none of these are set, the server still starts with no configured storage sys
 Use trusted SANtricity controller certificates; [`use_insecure_tls`](prepare-eseries.md#configuration-file)
 is an outbound testing setting and has no effect on inbound MCP HTTPS.
 
-## Enable Writes Deliberately
+## Storage Access and Read-Only Mode
 
-The chart adds `--read-only` by default, even if an array account has write
-permissions. For write tools, explicitly set `allowWrites: true` and remove
-any `--read-only` in `extraArgs`. Use a scoped SANtricity `storage.admin`
-credential only on pollers that should allow writes; keep `storage.monitor`
-elsewhere. Do not use the SANtricity root administrator for this.
+Registering a write tool does not grant storage permissions. SANtricity checks
+the role of the account configured for the target poller. Use `storage.monitor`
+for inventory and monitoring. Use `storage.admin` only on pollers that need to
+perform writes; a root administrator account is not needed.
 
-Before sharing the endpoint, use [MCP OAuth](mcp-oauth.md) and client-facing
+To register only read tools, use a `storage.monitor` account and set:
+
+```yaml
+extraArgs: [--read-only]
+```
+
+Existing `allowWrites: false` values also add `--read-only`. An explicit
+`--read-only` in `extraArgs` takes precedence over `allowWrites: true`.
+
+Before exposing the endpoint remotely, use [MCP OAuth](mcp-oauth.md) and client-facing
 HTTPS. `McpAuth` in `eseries.yaml` validates the inbound MCP client's OIDC
 token; SANtricity usernames, passwords, and access tokens are separate
 credentials under `Pollers`. Clients authorized to use this endpoint share the
@@ -209,10 +218,9 @@ Use the OIDC issuer, audience, and an operator scope issued by your identity
 provider. Put `eseries.yaml` in the `eseries-mcp-config` Secret and supply a
 Kubernetes TLS Secret named `mcp-server-tls` with a trusted certificate for
 the MCP hostname and its matching key. Both Secrets belong in the release
-namespace. Save the following as `mcp-writes.yaml`:
+namespace. Save the following as `mcp-tls.yaml`:
 
 ```yaml
-allowWrites: true
 eseriesConfig:
   existingSecret: eseries-mcp-config
 extraVolumes:
@@ -231,7 +239,7 @@ readinessProbe:
     scheme: HTTPS
 ```
 
-Pass `-f mcp-writes.yaml` to the [versioned preview install](#install-the-preview-chart).
+Pass `-f mcp-tls.yaml` to the [versioned preview install](#install-the-preview-chart).
 Use an `https://` URL with the certificate's hostname and configure a client with
 an [MCP access token](mcp-oauth.md#mcp-client-integration).
 
@@ -259,9 +267,8 @@ rely on automatic OAuth discovery, use native TLS or a proxy that re-encrypts
 the backend connection and preserves the public host.
 
 For inline configuration, the chart rejects incomplete `McpAuth` or `Tls`
-blocks and requires `McpAuth` with an HTTPS issuer when write tools are enabled
-with a chart-managed Ingress, HTTPRoute, NodePort, or LoadBalancer. The chart
-cannot inspect existing Secrets or verify where an external proxy terminates TLS.
+blocks. The chart does not require either block to deploy and cannot inspect
+existing Secrets or verify where an external proxy terminates TLS.
 
 When `Tls` is inline, the chart sets the HTTP GET probes to HTTPS automatically.
 For an existing Secret or ExternalSecret, use the explicit probe overrides
@@ -278,8 +285,8 @@ your `Service` or `Ingress` does not rely on sticky sessions.
 ## Upgrade
 
 Pass the same image and configuration values you used at install, plus any changes.
-On upgrade from older charts, write tools are disabled unless you explicitly add
-`allowWrites: true`. Existing `extraArgs: [--read-only]` continues to work.
+Both `extraArgs: [--read-only]` and `allowWrites: false` continue to work. If you
+relied on an earlier chart's read-only default, set one of these explicitly.
 For example, with your configuration values in `values.yaml`:
 
 ```bash

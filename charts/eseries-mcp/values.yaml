@@ -57,12 +57,12 @@ service:
   # host (`localhost`) is unreachable from outside the pod.
   port: 8080
 
-# -- Opt in to mutating MCP tools. Keep false and use a SANtricity
-# storage.monitor account by default. See docs/helm.md before enabling writes.
-allowWrites: false
+# -- Compatibility setting. False adds --read-only; true leaves the MCP CLI
+# default unchanged. An explicit --read-only in extraArgs still takes precedence.
+allowWrites: true
 
 # -- Extra CLI flags appended after `start --port <port> --host 0.0.0.0`, e.g.
-# `--stateless`, `--json-response`, `--inspect-traffic`,
+# `--read-only`, `--stateless`, `--json-response`, `--inspect-traffic`,
 # `--log-level debug`. See `docs/install.md` for what each flag does.
 extraArgs: []
 

@@ -95,11 +95,10 @@ ExternalSecret is opaque; its authentication and TLS must be set by the operator
 {{- range .Values.extraArgs }}
 {{- $arg := toString . }}
 {{- if and (regexMatch "^--(no-)?read-only(=|$)" $arg) (not (has $arg (list "--read-only" "--read-only=true"))) }}
-{{- fail "extraArgs cannot disable --read-only; set allowWrites: true to opt in to write tools" }}
+{{- fail "extraArgs cannot disable --read-only; to use the default tool set, remove the flag and omit allowWrites or set it to true" }}
 {{- end }}
 {{- end }}
 {{- $cfg := include "eseries-mcp.inlineConfig" . | fromJson }}
-{{- $exposedWrites := and .Values.allowWrites (not .Values.eseriesConfig.existingSecret) (not .Values.externalSecret.enabled) (or .Values.ingress.enabled .Values.httpRoute.enabled (has .Values.service.type (list "NodePort" "LoadBalancer"))) }}
 {{- range $name, $_ := $cfg }}
 {{- if or (and (eq (lower $name) "mcpauth") (ne $name "McpAuth")) (and (eq (lower $name) "tls") (ne $name "Tls")) }}
 {{- fail "eseriesConfig.data uses case-sensitive keys: use McpAuth for OAuth and Tls for native HTTPS" }}
@@ -113,11 +112,6 @@ ExternalSecret is opaque; its authentication and TLS must be set by the operator
 {{- if or (empty $issuer) (empty (trim (toString (default "" $cfg.McpAuth.audience)))) }}
 {{- fail "eseriesConfig.data.McpAuth requires both issuer and audience" }}
 {{- end }}
-{{- if and $exposedWrites (not (hasPrefix "https://" $issuer)) }}
-{{- fail "eseriesConfig.data.McpAuth.issuer must use HTTPS for write-enabled network exposure" }}
-{{- end }}
-{{- else if $exposedWrites }}
-{{- fail "write-enabled network exposure with inline configuration requires eseriesConfig.data.McpAuth; also configure client-facing HTTPS" }}
 {{- end }}
 {{- if ne $cfg.Tls nil }}
 {{- if not (kindIs "map" $cfg.Tls) }}

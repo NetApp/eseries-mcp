@@ -264,7 +264,8 @@ To publish a preview:
    the original packages. With empty Docker and Helm credential stores
    (including no configured credential helper), pull both versioned
    artifacts. Match the digests and render the downloaded chart to confirm
-   it uses the public image and passes `--read-only`.
+   it uses the public image without `--read-only` by default, and renders
+   `--read-only` when `extraArgs: [--read-only]` is set.
 4. Tag the verified source and create a GitHub prerelease at that tag. Record
    the exact pull references and digests, and attach the verified chart and
    versioned docs if desired. Check release links from a signed-out client
