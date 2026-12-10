@@ -57,8 +57,12 @@ service:
   # host (`localhost`) is unreachable from outside the pod.
   port: 8080
 
+# -- Opt in to mutating MCP tools. Keep false and use a SANtricity
+# storage.monitor account by default. See docs/helm.md before enabling writes.
+allowWrites: false
+
 # -- Extra CLI flags appended after `start --port <port> --host 0.0.0.0`, e.g.
-# `--read-only`, `--stateless`, `--json-response`, `--inspect-traffic`,
+# `--stateless`, `--json-response`, `--inspect-traffic`,
 # `--log-level debug`. See `docs/install.md` for what each flag does.
 extraArgs: []
 
@@ -86,10 +90,10 @@ eseriesConfig:
   # data:
   #   Pollers:
   #     array1:
-  #       addr: 10.0.0.1
+  #       addr: 192.0.2.11
   #       collectors: [Eseries]
-  #       username: admin
-  #       password: changeme
+  #       username: monitor
+  #       password: "<SANTRICITY_PASSWORD>"
   #       use_insecure_tls: false
   data: {}
 
@@ -144,9 +148,9 @@ resources:
     cpu: 10m
     memory: 128Mi
 
-# -- `/health` is plain HTTP unless eseries.yaml's `Tls` block is set, in which
-# case the whole server (including `/health`) switches to HTTPS -- set
-# `scheme: HTTPS` on both probes below if you enable it.
+# -- `/health` uses HTTPS if `eseriesConfig.data.Tls` is configured inline.
+# If your configuration comes from an existing Secret or ExternalSecret,
+# set `httpGet.scheme: HTTPS` on both probes when using native TLS.
 livenessProbe:
   httpGet:
     path: /health

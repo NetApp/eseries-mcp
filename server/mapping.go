@@ -61,9 +61,14 @@ func (a *App) DeleteVolumeMapping(ctx context.Context, _ *mcp.CallToolRequest, p
 		return errorResult(err), nil, err
 	}
 
+	targetKind, target := "host", parameters.Host
+	if parameters.HostGroup != "" {
+		targetKind, target = "host group", parameters.HostGroup
+	}
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{
 			&mcp.TextContent{Text: "volume mapping deleted successfully"},
+			&mcp.TextContent{Text: fmt.Sprintf("\nRemoved mapping: volume %q from %s %q", parameters.Volume, targetKind, target)},
 		},
 	}, nil, nil
 }

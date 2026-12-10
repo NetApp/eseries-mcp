@@ -130,13 +130,14 @@ func (a *App) DeleteSnapshot(ctx context.Context, _ *mcp.CallToolRequest, parame
 		return errorResult(err), nil, err
 	}
 
-	if err := client.DeleteSnapshot(ctx, parameters.SnapshotGroup, strconv.FormatUint(sequence, 10)); err != nil {
+	sequenceNumber := strconv.FormatUint(sequence, 10)
+	if err := client.DeleteSnapshot(ctx, parameters.SnapshotGroup, sequenceNumber); err != nil {
 		return errorResult(err), nil, err
 	}
 
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{
-			&mcp.TextContent{Text: "snapshot deleted successfully"},
+			&mcp.TextContent{Text: fmt.Sprintf("snapshot deleted successfully\nDeleted snapshot: sequence number %s in snapshot group %q", sequenceNumber, parameters.SnapshotGroup)},
 		},
 	}, nil, nil
 }

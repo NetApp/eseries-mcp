@@ -47,14 +47,14 @@ func TestHostContract(t *testing.T) {
 			wantText: "host created successfully",
 		},
 		{
-			name: "create host with unknown host type",
+			name: "create host with a type not advertised by this controller",
 			tool: "create_host",
-			args: args("host_name", "mcptest_host", "host_type", "beos"),
+			args: args("host_name", "mcptest_host", "host_type", "LnxALUA"),
 			eseries: []exchange{
 				systemsGET(),
 				list("/host-types", hostTypesResp),
 			},
-			wantText: `host type "beos" not found; supported host type codes: FactoryDefault, LINUX, VmwTPGSALUA`,
+			wantText: `host type "LnxALUA" not found; supported host type codes: FactoryDefault, LINUX, VmwTPGSALUA`,
 			wantErr:  true,
 		},
 		{

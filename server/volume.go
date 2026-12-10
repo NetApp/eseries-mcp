@@ -75,7 +75,10 @@ func (a *App) ModifyVolume(ctx context.Context, _ *mcp.CallToolRequest, paramete
 		if err := client.DeleteVolume(ctx, parameters.Name, parameters.AllowDeleteWhileMapped); err != nil {
 			return errorResult(err), nil, err
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "volume deleted successfully"}}}, nil, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{
+			&mcp.TextContent{Text: "volume deleted successfully"},
+			&mcp.TextContent{Text: fmt.Sprintf("\nDeleted volume: %q", parameters.Name)},
+		}}, nil, nil
 	default:
 		return errorResult(unsupportedOperation(parameters.Operation)), nil, nil
 	}

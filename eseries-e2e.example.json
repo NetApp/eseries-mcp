@@ -1,0 +1,14 @@
+{
+  "array_config": "",
+  "system_name": "",
+  "registered_alias": "",
+  "server_binary": "",
+  "model": {
+    "endpoint": "",
+    "name": "",
+    "api_key_env": "",
+    "user_env": "",
+    "no_auth": false,
+    "allow_hosted": false
+  }
+}

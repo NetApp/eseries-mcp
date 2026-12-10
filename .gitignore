@@ -20,8 +20,10 @@ bin/
 dist/
 site/
 eseries.yaml
+eseries-e2e.local.json
 .eseries-mcp.env
 start-eseries-mcp.bat
 stop-eseries-mcp.bat
 start-eseries-mcp.vbs
 /eseries-mcp
+/todo.md

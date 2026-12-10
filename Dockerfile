@@ -37,6 +37,8 @@ ARG INSTALL_DIR=/opt/mcp
 COPY --from=builder $INSTALL_DIR $INSTALL_DIR
 
 WORKDIR $INSTALL_DIR
+COPY LICENSE ./LICENSE
+COPY third_party/mergo/LICENSE ./licenses/mergo/LICENSE
 
 ENTRYPOINT ["./eseries-mcp"]
 CMD ["start"]

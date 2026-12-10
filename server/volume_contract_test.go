@@ -175,7 +175,7 @@ func TestVolumeContract(t *testing.T) {
 				list("/volumes", volumesResp),
 				{method: http.MethodDelete, path: sysPath + "/volumes/vol-1", status: http.StatusNoContent},
 			},
-			wantText: "volume deleted successfully",
+			wantText: "volume deleted successfully\nDeleted volume: \"mcptest_vol\"",
 		},
 		{
 			name: "delete mapped volume is refused",
@@ -197,7 +197,7 @@ func TestVolumeContract(t *testing.T) {
 				list("/volumes", volumesResp),
 				{method: http.MethodDelete, path: sysPath + "/volumes/vol-2", status: http.StatusNoContent},
 			},
-			wantText: "volume deleted successfully",
+			wantText: "volume deleted successfully\nDeleted volume: \"mcptest_mapped\"",
 		},
 		{
 			name: "delete missing volume",

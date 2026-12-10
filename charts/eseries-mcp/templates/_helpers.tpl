@@ -75,3 +75,77 @@ chart creates itself, in that order of precedence.
 {{- printf "%s-config" (include "eseries-mcp.fullname" .) }}
 {{- end }}
 {{- end }}
+
+{{/*
+Inspect only the config this chart actually renders. An existing Secret or an
+ExternalSecret is opaque; its authentication and TLS must be set by the operator.
+*/}}
+{{- define "eseries-mcp.inlineConfig" -}}
+{{- if or .Values.eseriesConfig.existingSecret .Values.externalSecret.enabled }}
+{{- toJson (dict) }}
+{{- else }}
+{{- toJson .Values.eseriesConfig.data }}
+{{- end }}
+{{- end }}
+
+{{- define "eseries-mcp.validate" -}}
+{{- if not (kindIs "bool" .Values.allowWrites) }}
+{{- fail "allowWrites must be a boolean" }}
+{{- end }}
+{{- range .Values.extraArgs }}
+{{- $arg := toString . }}
+{{- if and (regexMatch "^--(no-)?read-only(=|$)" $arg) (not (has $arg (list "--read-only" "--read-only=true"))) }}
+{{- fail "extraArgs cannot disable --read-only; set allowWrites: true to opt in to write tools" }}
+{{- end }}
+{{- end }}
+{{- $cfg := include "eseries-mcp.inlineConfig" . | fromJson }}
+{{- $exposedWrites := and .Values.allowWrites (not .Values.eseriesConfig.existingSecret) (not .Values.externalSecret.enabled) (or .Values.ingress.enabled .Values.httpRoute.enabled (has .Values.service.type (list "NodePort" "LoadBalancer"))) }}
+{{- range $name, $_ := $cfg }}
+{{- if or (and (eq (lower $name) "mcpauth") (ne $name "McpAuth")) (and (eq (lower $name) "tls") (ne $name "Tls")) }}
+{{- fail "eseriesConfig.data uses case-sensitive keys: use McpAuth for OAuth and Tls for native HTTPS" }}
+{{- end }}
+{{- end }}
+{{- if ne $cfg.McpAuth nil }}
+{{- if not (kindIs "map" $cfg.McpAuth) }}
+{{- fail "eseriesConfig.data.McpAuth must be a map" }}
+{{- end }}
+{{- $issuer := trim (toString (default "" $cfg.McpAuth.issuer)) }}
+{{- if or (empty $issuer) (empty (trim (toString (default "" $cfg.McpAuth.audience)))) }}
+{{- fail "eseriesConfig.data.McpAuth requires both issuer and audience" }}
+{{- end }}
+{{- if and $exposedWrites (not (hasPrefix "https://" $issuer)) }}
+{{- fail "eseriesConfig.data.McpAuth.issuer must use HTTPS for write-enabled network exposure" }}
+{{- end }}
+{{- else if $exposedWrites }}
+{{- fail "write-enabled network exposure with inline configuration requires eseriesConfig.data.McpAuth; also configure client-facing HTTPS" }}
+{{- end }}
+{{- if ne $cfg.Tls nil }}
+{{- if not (kindIs "map" $cfg.Tls) }}
+{{- fail "eseriesConfig.data.Tls must be a map" }}
+{{- end }}
+{{- if or (empty (trim (toString (default "" $cfg.Tls.cert_file)))) (empty (trim (toString (default "" $cfg.Tls.key_file)))) }}
+{{- fail "eseriesConfig.data.Tls requires both cert_file and key_file" }}
+{{- end }}
+{{- end }}
+{{- if and .Values.listenerSet.enabled (not .Values.listenerSet.tlsSecretName) }}
+{{- fail "listenerSet.tlsSecretName is required for the HTTPS listener" }}
+{{- end }}
+{{- end }}
+
+{{- define "eseries-mcp.renderProbe" -}}
+{{- $probe := deepCopy .probe }}
+{{- if and .nativeTLS $probe.httpGet }}
+{{- if and $probe.httpGet.scheme (ne $probe.httpGet.scheme "HTTPS") }}
+{{- fail "HTTP health probes are incompatible with eseriesConfig.data.Tls; set httpGet.scheme to HTTPS or omit it" }}
+{{- end }}
+{{- $_ := set $probe.httpGet "scheme" "HTTPS" }}
+{{- end }}
+{{- toYaml $probe }}
+{{- end }}
+
+{{- define "eseries-mcp.nativeTLS" -}}
+{{- $cfg := include "eseries-mcp.inlineConfig" . | fromJson }}
+{{- if or (ne $cfg.Tls nil) (eq (dig "httpGet" "scheme" "" (.Values.livenessProbe | default dict)) "HTTPS") (eq (dig "httpGet" "scheme" "" (.Values.readinessProbe | default dict)) "HTTPS") -}}
+true
+{{- end -}}
+{{- end }}

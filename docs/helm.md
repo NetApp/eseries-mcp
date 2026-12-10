@@ -15,6 +15,25 @@ Install the published E-Series-MCP Helm chart without cloning this repository or
 
 ## Installing
 
+### Install the Preview Chart
+
+The dedicated preview packages are pending publication. Once both are public,
+neither Helm nor Kubernetes needs a registry login or an `imagePullSecrets`
+entry. The chart and its default `linux/amd64` image come from the same
+versioned preview build:
+
+```bash
+helm install my-release oci://ghcr.io/netapp/preview/charts/eseries-mcp \
+  --version 26.12.1-preview.1
+```
+
+The preview chart starts with read-only MCP tools and no storage systems
+configured. To connect it to arrays, use a SANtricity `storage.monitor` account
+and follow [Configuration](#configuration). If the preview packages have not
+been published, use the authorized private or local paths below.
+
+### Install the Private Chart
+
 The [26.12.0 release](https://github.com/NetApp/eseries-mcp/releases/tag/26.12.0)
 has a published Helm chart that defaults to the matching `ghcr.io/netapp/eseries-mcp:26.12.0`
 image. Both packages are private. Set `GITHUB_USER` to your GitHub username
@@ -29,15 +48,18 @@ an existing Secret named `ghcr-pull`.
 ```bash
 printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_USER" --password-stdin
 helm install my-release oci://ghcr.io/netapp/charts/eseries-mcp \
-  --version 26.12.0 --set 'imagePullSecrets[0].name=ghcr-pull'
+  --version 26.12.0 --set 'imagePullSecrets[0].name=ghcr-pull' --set 'extraArgs[0]=--read-only'
 ```
 
 See the [chart package](https://github.com/orgs/NetApp/packages/container/package/charts%2Feseries-mcp)
 for available versions. If you have release access but cannot pull the OCI chart,
 download `eseries-mcp-26.12.0.tgz` from the release and use that file in place of
-the OCI URL and `--version`. Kubernetes still needs access to the image.
+the OCI URL and omit `--version`. Kubernetes still needs access to the image.
+This older chart predates the read-only default; keep the explicit `--read-only` argument.
 
-To develop from a local checkout with an image already loaded into the cluster:
+### Install from a Local Checkout
+
+With an image already loaded into the cluster:
 
 ```bash
 helm install my-release ./charts/eseries-mcp \
@@ -66,16 +88,16 @@ You can provide it in one of three ways:
            addr: 192.0.2.11
            collectors: [Eseries]
            username: monitor
-           password: "<SANTRICITY_PASSWORD>"
+          password: "<SANTRICITY_PASSWORD>"
+          use_insecure_tls: false
    ```
 
    See [`eseries-example.yaml`](https://github.com/NetApp/eseries-mcp/blob/main/eseries-example.yaml)
-   and [Prepare E-Series Storage Systems](prepare-eseries.md) for the configuration schema. Set `extraArgs: [--read-only]` when using a monitor account.
+   and [Prepare E-Series Storage Systems](prepare-eseries.md) for the configuration schema.
 
 2. Bring your own `Secret`. This is recommended for anything beyond local
-   testing. Source it from an external secrets manager through the CSI
-   secrets-store driver or the External Secrets Operator instead of putting
-   credentials in a values file.
+   testing. Provision it with your secret management tooling instead of putting
+   credentials in a Helm values file, which can retain them in release metadata.
 
    Create a `Secret` with a key named `eseries.yaml`, then set
    `eseriesConfig.existingSecret` to its name. When this is set,
@@ -149,6 +171,69 @@ You can provide it in one of three ways:
    triggers an automatic rollout, via a checksum pod annotation.
 
 If none of these are set, the server still starts with no configured storage systems.
+Use trusted SANtricity controller certificates; [`use_insecure_tls`](prepare-eseries.md#configuration-file)
+is an outbound testing setting and has no effect on inbound MCP HTTPS.
+
+## Enable Writes Deliberately
+
+The chart adds `--read-only` by default, even if an array account has write
+permissions. For write tools, explicitly set `allowWrites: true` and remove
+any `--read-only` in `extraArgs`. Use a scoped SANtricity `storage.admin`
+credential only on pollers that should allow writes; keep `storage.monitor`
+elsewhere. Do not use the SANtricity root administrator for this.
+
+Before sharing the endpoint, use [MCP OAuth](mcp-oauth.md) and client-facing
+HTTPS. `McpAuth` in `eseries.yaml` validates the inbound MCP client's OIDC
+token; SANtricity usernames, passwords, and access tokens are separate
+credentials under `Pollers`. Clients authorized to use this endpoint share the
+capabilities of the configured pollers; restrict the OAuth audience and, when
+available, require a scope issued only to the intended operators.
+
+### Authenticated Install with Native TLS
+
+Add these top-level sections to the `eseries.yaml` stored in an existing Secret,
+alongside the `Pollers` you prepared. The keys `McpAuth` and `Tls` are
+case-sensitive:
+
+```yaml
+McpAuth:
+  issuer: https://idp.example.com/realms/storage
+  audience: https://mcp.example.com
+  scope: storage.mcp
+Tls:
+  cert_file: /certs/tls.crt
+  key_file: /certs/tls.key
+```
+
+Use the OIDC issuer, audience, and an operator scope issued by your identity
+provider. Put `eseries.yaml` in the `eseries-mcp-config` Secret and supply a
+Kubernetes TLS Secret named `mcp-server-tls` with a trusted certificate for
+the MCP hostname and its matching key. Both Secrets belong in the release
+namespace. Save the following as `mcp-writes.yaml`:
+
+```yaml
+allowWrites: true
+eseriesConfig:
+  existingSecret: eseries-mcp-config
+extraVolumes:
+  - name: mcp-tls
+    secret:
+      secretName: mcp-server-tls
+extraVolumeMounts:
+  - name: mcp-tls
+    mountPath: /certs
+    readOnly: true
+livenessProbe:
+  httpGet:
+    scheme: HTTPS
+readinessProbe:
+  httpGet:
+    scheme: HTTPS
+```
+
+Pass `-f mcp-writes.yaml` to the [versioned preview install](#install-the-preview-chart).
+Use an `https://` URL with the certificate's hostname and configure a client with
+an [MCP access token](mcp-oauth.md#mcp-client-integration).
 
 ## Exposing the Service
 
@@ -163,7 +248,26 @@ are available, all disabled by default:
   requires Gateway API 1.5 or newer and is useful when `httpRoute` should
   attach to a shared per-app listener instead of directly to a `Gateway`.
 
-If you set `Tls` in `eseries.yaml`, mount the certificate and key using `extraVolumes` and `extraVolumeMounts`, and set both `livenessProbe.httpGet.scheme` and `readinessProbe.httpGet.scheme` to `HTTPS`. The chart's `helm test` hook currently checks `/health` over HTTP; for native TLS, check the HTTPS endpoint as shown in [Prepare E-Series Storage Systems](prepare-eseries.md#connect-an-mcp-client-using-the-test-certificate).
+TLS can terminate at an existing HTTPS Ingress, Gateway, or proxy. If it forwards
+plain HTTP to the pod, leave `Tls` and the HTTPS probe overrides out; keep
+`McpAuth`, preserve the `Authorization` header, and restrict direct access to
+the backend. Use a preconfigured HTTPS listener and disable or redirect plain
+HTTP on the client-facing listener. Configure a signed bearer token in the
+client explicitly in this setup: the server derives OAuth metadata URLs from
+the connection it sees and does not infer HTTPS from proxy headers. If clients
+rely on automatic OAuth discovery, use native TLS or a proxy that re-encrypts
+the backend connection and preserves the public host.
+
+For inline configuration, the chart rejects incomplete `McpAuth` or `Tls`
+blocks and requires `McpAuth` with an HTTPS issuer when write tools are enabled
+with a chart-managed Ingress, HTTPRoute, NodePort, or LoadBalancer. The chart
+cannot inspect existing Secrets or verify where an external proxy terminates TLS.
+
+When `Tls` is inline, the chart sets the HTTP GET probes to HTTPS automatically.
+For an existing Secret or ExternalSecret, use the explicit probe overrides
+shown above. The HTTP-only `helm test` hook is omitted for native TLS detected
+from inline configuration or HTTPS probes. Check `/health` over trusted HTTPS
+as shown in [Serving over HTTPS](prepare-eseries.md#connect-an-mcp-client-using-the-test-certificate).
 
 ## Multiple Replicas
 
@@ -173,7 +277,10 @@ your `Service` or `Ingress` does not rely on sticky sessions.
 
 ## Upgrade
 
-Pass the same image and configuration values you used at install, plus any changes. For example, with those values in `values.yaml`:
+Pass the same image and configuration values you used at install, plus any changes.
+On upgrade from older charts, write tools are disabled unless you explicitly add
+`allowWrites: true`. Existing `extraArgs: [--read-only]` continues to work.
+For example, with your configuration values in `values.yaml`:
 
 ```bash
 helm upgrade --install my-release ./charts/eseries-mcp -f values.yaml

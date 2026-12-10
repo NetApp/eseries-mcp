@@ -3,7 +3,7 @@ package tool
 type ListSystemParams struct{}
 
 type StoragePoolCreate struct {
-	System     string   `json:"system_name" jsonschema:"storage system name"`
+	System     string   `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Name       string   `json:"pool_name" jsonschema:"storage pool name"`
 	RaidLevel  string   `json:"raid_level" jsonschema:"RAID level: raid0, raid1, raid5, raid6 for a volume group, or ddp for a Dynamic Disk Pool"`
 	DriveIDs   []string `json:"drive_ids,omitzero" jsonschema:"identifiers of the unassigned drives to use. Do not set with drive_count"`
@@ -12,7 +12,7 @@ type StoragePoolCreate struct {
 }
 
 type StoragePoolModify struct {
-	System            string            `json:"system_name" jsonschema:"storage system name"`
+	System            string            `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Operation         string            `json:"operation" jsonschema:"storage pool operation type (e.g., update, delete)"`
 	Name              string            `json:"pool_name" jsonschema:"storage pool name"`
 	DeleteVolumes     bool              `json:"delete_volumes,omitzero" jsonschema:"Required true for deletion even if the pool appears empty. Consents to deleting the pool and all its volumes including thin volumes"`
@@ -24,7 +24,7 @@ type StoragePoolUpdate struct {
 }
 
 type VolumeCreate struct {
-	System        string `json:"system_name" jsonschema:"storage system name"`
+	System        string `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Pool          string `json:"pool_name" jsonschema:"name of the storage pool (volume group or Dynamic Disk Pool) to create the volume in"`
 	Name          string `json:"volume_name" jsonschema:"volume name"`
 	Size          string `json:"size" jsonschema:"size of the volume (e.g., '10GB', '1TB')"`
@@ -33,7 +33,7 @@ type VolumeCreate struct {
 }
 
 type VolumeModify struct {
-	System                 string       `json:"system_name" jsonschema:"storage system name"`
+	System                 string       `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Operation              string       `json:"operation" jsonschema:"volume operation type (e.g., update, delete)"`
 	Name                   string       `json:"volume_name" jsonschema:"volume name"`
 	AllowDeleteWhileMapped bool         `json:"allow_delete_while_mapped,omitzero" jsonschema:"Allows deletion of a mapped volume. This parameter should be used with caution"`
@@ -52,15 +52,15 @@ type HostPort struct {
 }
 
 type HostCreate struct {
-	System    string     `json:"system_name" jsonschema:"storage system name"`
+	System    string     `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Name      string     `json:"host_name" jsonschema:"host name"`
-	HostType  string     `json:"host_type,omitzero" jsonschema:"host operating system type as a code, name or index from /host-types (e.g., LnxALUA, VmwTPGSALUA, WINDOWS, LINUX). Defaults to the storage system's default host type"`
+	HostType  string     `json:"host_type,omitzero" jsonschema:"host type code, name or index returned by /host-types on the target system. Do not guess a code or omit it when the user requests an operating system. Omit only to use the controller's default host type"`
 	HostGroup string     `json:"host_group_name,omitzero" jsonschema:"host group to add the host to"`
 	Ports     []HostPort `json:"ports,omitzero" jsonschema:"host ports (initiators) of the host"`
 }
 
 type HostModify struct {
-	System     string     `json:"system_name" jsonschema:"storage system name"`
+	System     string     `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Operation  string     `json:"operation" jsonschema:"host operation type (e.g., update, delete)"`
 	Name       string     `json:"host_name" jsonschema:"host name"`
 	HostUpdate HostUpdate `json:"host_update,omitzero" jsonschema:"update host operation"`
@@ -74,25 +74,25 @@ type HostUpdate struct {
 }
 
 type HostPortChange struct {
-	System string     `json:"system_name" jsonschema:"storage system name"`
+	System string     `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Host   string     `json:"host_name" jsonschema:"host name"`
 	Ports  []HostPort `json:"ports" jsonschema:"host ports to add"`
 }
 
 type HostPortRemove struct {
-	System string   `json:"system_name" jsonschema:"storage system name"`
+	System string   `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Host   string   `json:"host_name" jsonschema:"host name"`
 	Ports  []string `json:"ports" jsonschema:"identifiers of the host ports to remove: iSCSI IQN, FC WWPN, NVMe host NQN, IB GUID or SAS address"`
 }
 
 type HostGroupCreate struct {
-	System string   `json:"system_name" jsonschema:"storage system name"`
+	System string   `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Name   string   `json:"host_group_name" jsonschema:"host group name"`
 	Hosts  []string `json:"host_names,omitzero" jsonschema:"names of existing hosts to add to the host group"`
 }
 
 type HostGroupModify struct {
-	System          string          `json:"system_name" jsonschema:"storage system name"`
+	System          string          `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Operation       string          `json:"operation" jsonschema:"host group operation type (e.g., update, delete)"`
 	Name            string          `json:"host_group_name" jsonschema:"host group name"`
 	HostGroupUpdate HostGroupUpdate `json:"host_group_update,omitzero" jsonschema:"update host group operation"`
@@ -104,14 +104,14 @@ type HostGroupUpdate struct {
 }
 
 type VolumeMapping struct {
-	System    string `json:"system_name" jsonschema:"storage system name"`
+	System    string `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Volume    string `json:"volume_name" jsonschema:"volume name"`
 	Host      string `json:"host_name,omitzero" jsonschema:"host to map the volume to. Set exactly one of host_name and host_group_name"`
 	HostGroup string `json:"host_group_name,omitzero" jsonschema:"host group to map the volume to. Set exactly one of host_name and host_group_name"`
 }
 
 type VolumeMappingCreate struct {
-	System    string `json:"system_name" jsonschema:"storage system name"`
+	System    string `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Volume    string `json:"volume_name" jsonschema:"volume name"`
 	Host      string `json:"host_name,omitzero" jsonschema:"host to map the volume to. Set exactly one of host_name and host_group_name"`
 	HostGroup string `json:"host_group_name,omitzero" jsonschema:"host group to map the volume to. Set exactly one of host_name and host_group_name"`
@@ -119,7 +119,7 @@ type VolumeMappingCreate struct {
 }
 
 type SnapshotGroupCreate struct {
-	System               string   `json:"system_name" jsonschema:"storage system name"`
+	System               string   `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Name                 string   `json:"snapshot_group_name" jsonschema:"snapshot group name"`
 	Volume               string   `json:"volume_name" jsonschema:"name of the base volume"`
 	RepositoryPool       string   `json:"repository_pool_name,omitzero" jsonschema:"storage pool for the repository volume. Defaults to the storage system's choice"`
@@ -130,7 +130,7 @@ type SnapshotGroupCreate struct {
 }
 
 type SnapshotGroupModify struct {
-	System              string              `json:"system_name" jsonschema:"storage system name"`
+	System              string              `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Operation           string              `json:"operation" jsonschema:"snapshot group operation type (e.g., update, delete)"`
 	Name                string              `json:"snapshot_group_name" jsonschema:"snapshot group name"`
 	SnapshotGroupUpdate SnapshotGroupUpdate `json:"snapshot_group_update,omitzero" jsonschema:"update snapshot group operation"`
@@ -144,18 +144,18 @@ type SnapshotGroupUpdate struct {
 }
 
 type SnapshotCreate struct {
-	System        string `json:"system_name" jsonschema:"storage system name"`
+	System        string `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	SnapshotGroup string `json:"snapshot_group_name" jsonschema:"snapshot group to create the snapshot (snapshot image) in"`
 }
 
 type SnapshotDelete struct {
-	System         string `json:"system_name" jsonschema:"storage system name"`
+	System         string `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	SnapshotGroup  string `json:"snapshot_group_name" jsonschema:"snapshot group of the snapshot"`
 	SequenceNumber string `json:"sequence_number" jsonschema:"pitSequenceNumber of the snapshot image, from /snapshot-images"`
 }
 
 type ESeriesGetParams struct {
-	System     string            `json:"system_name" jsonschema:"storage system name, from list_registered_systems"`
+	System     string            `json:"system_name" jsonschema:"Use the name field from list_registered_systems, not array_name."`
 	Fields     string            `json:"fields,omitzero" jsonschema:"a single comma-separated string, not an array, of top-level fields to keep in each returned object, e.g. \"label,capacity,raidLevel\". Omit to return whole objects"`
 	Path       string            `json:"path" jsonschema:"E-Series REST API path relative to the storage system, e.g. /volumes or /hosts/{host-id}. A full /devmgr/v2/storage-systems/{system-id}/... path is also accepted"`
 	PathParams map[string]string `json:"path_params,omitzero" jsonschema:"values for path placeholders other than system-id when the path contains {param} segments, e.g. {\"volume-id\":\"02000000...\"}. Get the id first from the collection endpoint."`

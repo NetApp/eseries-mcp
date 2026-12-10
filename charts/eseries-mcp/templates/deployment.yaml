@@ -1,3 +1,7 @@
+{{- include "eseries-mcp.validate" . -}}
+{{- $inline := include "eseries-mcp.inlineConfig" . | fromJson -}}
+{{- $nativeTLS := ne $inline.Tls nil -}}
+{{- $legacyReadOnly := or (has "--read-only" .Values.extraArgs) (has "--read-only=true" .Values.extraArgs) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -50,6 +54,9 @@ spec:
             - {{ .Values.service.port | quote }}
             - --host
             - "0.0.0.0"
+            {{- if and (not .Values.allowWrites) (not $legacyReadOnly) }}
+            - --read-only
+            {{- end }}
             {{- range .Values.extraArgs }}
             - {{ . | quote }}
             {{- end }}
@@ -69,11 +76,11 @@ spec:
               protocol: TCP
           {{- with .Values.livenessProbe }}
           livenessProbe:
-            {{- toYaml . | nindent 12 }}
+            {{- include "eseries-mcp.renderProbe" (dict "probe" . "nativeTLS" $nativeTLS) | nindent 12 }}
           {{- end }}
           {{- with .Values.readinessProbe }}
           readinessProbe:
-            {{- toYaml . | nindent 12 }}
+            {{- include "eseries-mcp.renderProbe" (dict "probe" . "nativeTLS" $nativeTLS) | nindent 12 }}
           {{- end }}
           {{- with .Values.resources }}
           resources:

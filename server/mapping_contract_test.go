@@ -80,7 +80,7 @@ func TestVolumeMappingContract(t *testing.T) {
 				list("/volume-mappings", mappingsResp),
 				{method: http.MethodDelete, path: sysPath + "/volume-mappings/map-1", status: http.StatusNoContent},
 			},
-			wantText: "volume mapping deleted successfully",
+			wantText: "volume mapping deleted successfully\nRemoved mapping: volume \"mcptest_vol\" from host \"mcptest_host\"",
 		},
 		{
 			name: "unmap volume from host group",
@@ -93,7 +93,7 @@ func TestVolumeMappingContract(t *testing.T) {
 				list("/volume-mappings", mappingsResp),
 				{method: http.MethodDelete, path: sysPath + "/volume-mappings/map-2", status: http.StatusNoContent},
 			},
-			wantText: "volume mapping deleted successfully",
+			wantText: "volume mapping deleted successfully\nRemoved mapping: volume \"mcptest_vol\" from host group \"mcptest_hg\"",
 		},
 		{
 			name: "unmap missing mapping",

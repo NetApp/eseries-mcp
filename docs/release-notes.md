@@ -3,6 +3,8 @@
 - [Changelog](https://github.com/NetApp/eseries-mcp/blob/main/CHANGELOG.md)
 - [GitHub Releases](https://github.com/NetApp/eseries-mcp/releases), when available to you
 
+The [Docker preview image](install.md#pull-the-preview-image) and [Helm preview chart](helm.md#install-the-preview-chart) use matching version pins. See the corresponding GitHub prerelease for verified artifact digests once it is published.
+
 ## Versioned documentation
 
 For docs matching a release, select its source tag in this repository. A run

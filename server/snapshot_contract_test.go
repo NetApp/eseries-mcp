@@ -117,7 +117,21 @@ func TestSnapshotContract(t *testing.T) {
 				list("/snapshot-images", imagesResp),
 				{method: http.MethodDelete, path: sysPath + "/snapshot-images/pit-2", status: http.StatusNoContent},
 			},
-			wantText: "snapshot deleted successfully",
+			wantText: "snapshot deleted successfully\nDeleted snapshot: sequence number 2 in snapshot group \"mcptest_sg\"",
+		},
+		{
+			name: "controller deletion failure does not issue a receipt",
+			tool: "delete_snapshot",
+			args: args("snapshot_group_name", "mcptest_sg", "sequence_number", "2"),
+			eseries: []exchange{
+				systemsGET(),
+				list("/snapshot-groups", snapGroupsResp),
+				list("/snapshot-images", imagesResp),
+				{method: http.MethodDelete, path: sysPath + "/snapshot-images/pit-2", status: http.StatusConflict,
+					resp: systemErr("Cannot delete the requested snapshot.", "operationNotAllowed")},
+			},
+			wantText: "Cannot delete the requested snapshot.",
+			wantErr:  true,
 		},
 		{
 			name: "delete missing snapshot",

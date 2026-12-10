@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-registry=ghcr.io/netapp/eseries-mcp
+source "$(dirname "$0")/release-targets.sh"
 
 manifest_digest() {
   docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'

@@ -89,6 +89,17 @@ func TestESeriesGetContract(t *testing.T) {
 			wantText: `[{"label":"mcptest_mapped","mapped":true}]`,
 		},
 		{
+			name: "a pool and unmapped match apply to thin volumes",
+			tool: "eseries_get",
+			args: args("path", "/thin-volumes", "fields", "label",
+				"match", map[string]any{"volumeGroupRef": "pool-one", "mapped": "false"}),
+			eseries: []exchange{systemsGET(), list("/thin-volumes", `[
+				{"label":"unmapped","mapped":false,"volumeGroupRef":"pool-one"},
+				{"label":"mapped","mapped":true,"volumeGroupRef":"pool-one"},
+				{"label":"other","mapped":false,"volumeGroupRef":"pool-two"}]`)},
+			wantText: `[{"label":"unmapped"}]`,
+		},
+		{
 			name: "path params and filters",
 			tool: "eseries_get",
 			args: args("path", "/volumes/{volume-id}/expand", "path_params", map[string]any{"volume-id": "vol 1"}),
@@ -174,6 +185,52 @@ func TestSystemNameCaseInsensitiveContract(t *testing.T) {
 	text, isErr = callTool(t, cs, "eseries_get", map[string]any{"system_name": contractSystem, "path": "/host-groups"})
 	assert.False(t, isErr)
 	assert.Equal(t, text, "[]")
+}
+
+func TestSystemTargetingMetadataContract(t *testing.T) {
+	cs := newMultiSystemSession(t, nil)
+	instructions := cs.InitializeResult().Instructions
+	assert.Contains(t, instructions, "pass the registered name from list_registered_systems, not the display name (array_name)")
+	assert.Contains(t, instructions, "Catalog tools don't require a storage system.")
+	assert.Contains(t, instructions, "ask for explicit consent, and wait. A required tool flag is not authorization")
+
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	for _, tl := range res.Tools {
+		if tl.Name == "eseries_get" {
+			assert.Contains(t, tl.Description, "as the volumeGroupRef match value on both /volumes and /thin-volumes")
+			assert.Contains(t, tl.Description, `{"mapped":"false"} in match`)
+		}
+		switch tl.Name {
+		case "create_host":
+			assert.Contains(t, tl.Description, "read /host-types with eseries_get on the target system")
+		case "modify_storage_pool":
+			assert.Contains(t, tl.Description, "ask for explicit confirmation covering the pool and all its volumes")
+		case "create_snapshot":
+			assert.Contains(t, tl.Description, "Use the sequence number in this result for the new image, if present")
+		case "delete_snapshot":
+			assert.Contains(t, tl.Description, "The success result identifies the deleted image by its snapshot group and sequence number")
+			assert.Contains(t, tl.Description, "A pre-delete listing is not evidence")
+		}
+		if tl.Annotations.ReadOnlyHint && tl.Name != "eseries_get" {
+			continue
+		}
+		schema, _ := tl.InputSchema.(map[string]any)
+		properties, _ := schema["properties"].(map[string]any)
+		if tl.Name == "create_host" {
+			hostType, _ := properties["host_type"].(map[string]any)
+			description, _ := hostType["description"].(string)
+			assert.Contains(t, description, "returned by /host-types on the target system")
+			assert.False(t, strings.Contains(description, "LnxALUA"))
+		}
+		system, _ := properties["system_name"].(map[string]any)
+		description, _ := system["description"].(string)
+		if !strings.Contains(description, "name field from list_registered_systems, not array_name") {
+			t.Errorf("%s system_name description does not distinguish the registered and display names: %q", tl.Name, description)
+		}
+	}
 }
 
 func TestReadOnlyModeContract(t *testing.T) {

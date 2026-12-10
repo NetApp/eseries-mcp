@@ -17,11 +17,11 @@ It supports multi-system management, storage pool and volume lifecycle operation
 - **Multi-System Management**: Manage multiple storage systems through one MCP endpoint.
 - **Custom Workflows**: Combine storage tools into workflows that fit your environment.
 
-E-Series-MCP is open source, built with Go, and licensed under the [Apache License 2.0](LICENSE).
+E-Series-MCP is built with Go. See the [Apache License 2.0](LICENSE).
 
 ## Get started with Docker
 
-Start with `ghcr.io/netapp/eseries-mcp:latest`—no source build required. The [Docker install guide](docs/install.md) covers registry sign-in, SANtricity configuration, and connecting your MCP client.
+Start with the [versioned preview image](docs/install.md#pull-the-preview-image) or the [matching Helm chart](docs/helm.md#install-the-preview-chart). Neither requires a source build. The install guides distinguish the no-login preview path after publication from the existing private packages.
 
 # Community
 

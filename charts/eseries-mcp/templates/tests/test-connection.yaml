@@ -1,3 +1,4 @@
+{{- if not (include "eseries-mcp.nativeTLS" .) -}}
 apiVersion: v1
 kind: Pod
 metadata:
@@ -22,3 +23,4 @@ spec:
       command: ["wget"]
       args: ["{{ include "eseries-mcp.fullname" . }}:{{ .Values.service.port }}/health"]
   restartPolicy: Never
+{{- end }}

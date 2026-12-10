@@ -32,7 +32,7 @@ license-check:
 
 @test:
     go test ./...
-    cd integration && CHECK_TOOLS=0 go test ./...
+    cd integration && CHECK_TOOLS=0 ESERIES_RUN_E2E=0 ESERIES_RUN_EXAMPLES=0 ESERIES_RUN_HARDWARE_EXAMPLES=0 go test ./...
 
 docs:
     mkdocs serve
@@ -58,3 +58,48 @@ ci: ## Run the explicitly configured live integration tests
     export CHECK_TOOLS=1
     cd integration
     go test -count=1 -v -timeout 15m ./test
+
+e2e: ## Run the opt-in read-only targeting scenario against a local candidate
+    #!/usr/bin/env bash
+    set -euo pipefail
+    config="${ESERIES_E2E_CONFIG-$PWD/eseries-e2e.local.json}"
+    if [[ -z "$config" ]]; then
+      echo "Set ESERIES_E2E_CONFIG to your private E2E configuration." >&2
+      exit 1
+    fi
+    if [[ "$config" != /* ]]; then
+      config="$PWD/$config"
+    fi
+    cd integration
+    ESERIES_RUN_E2E=1 ESERIES_E2E_CONFIG="$config" GOPROXY=off \
+      go test -mod=readonly -count=1 -v -timeout 4m -run '^TestLiveTargetingE2E$' ./e2e
+
+e2e-examples example="": ## Run the published prompts against a real model and disposable simulated arrays
+    #!/usr/bin/env bash
+    set -euo pipefail
+    config="${ESERIES_E2E_CONFIG-$PWD/eseries-e2e.local.json}"
+    if [[ -z "$config" ]]; then
+      echo "Set ESERIES_E2E_CONFIG to your private model settings." >&2
+      exit 1
+    fi
+    if [[ "$config" != /* ]]; then
+      config="$PWD/$config"
+    fi
+    cd integration
+    ESERIES_RUN_EXAMPLES=1 ESERIES_E2E_CONFIG="$config" ESERIES_EXAMPLE_CASE={{quote(example)}} GOPROXY=off \
+      go test -mod=readonly -count=1 -v -timeout 22m -run '^TestLivePublishedExamplesE2E$' ./e2e
+
+e2e-examples-hardware example="": ## Run published prompts against one explicitly configured test array
+    #!/usr/bin/env bash
+    set -euo pipefail
+    config="${ESERIES_HARDWARE_E2E_CONFIG:-}"
+    if [[ -z "$config" ]]; then
+      echo "Set ESERIES_HARDWARE_E2E_CONFIG to private hardware example settings." >&2
+      exit 1
+    fi
+    if [[ "$config" != /* ]]; then
+      config="$PWD/$config"
+    fi
+    cd integration
+    ESERIES_RUN_HARDWARE_EXAMPLES=1 ESERIES_HARDWARE_E2E_CONFIG="$config" ESERIES_EXAMPLE_CASE={{quote(example)}} GOPROXY=off \
+      go test -mod=readonly -count=1 -v -timeout 16m -run '^TestLiveHardwarePublishedExamplesE2E$' ./e2e

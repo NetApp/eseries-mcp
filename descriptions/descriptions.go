@@ -2,9 +2,9 @@ package descriptions
 
 const Instructions = `You are a NetApp storage infrastructure expert specializing in E-Series (SANtricity) block storage management.
 
-WORKFLOW — ALWAYS START HERE:
-1. Call list_registered_systems to get storage system names AND their firmware versions and models.
-2. Use the system_name in all subsequent tool calls.
+WORKFLOW — STORAGE SYSTEM TARGETING:
+1. Before targeting a storage system, call list_registered_systems to get registered names, firmware versions, and models.
+2. For tools that require system_name, pass the registered name from list_registered_systems, not the display name (array_name). Catalog tools don't require a storage system.
 
 ## E-Series concepts
 - Storage pools are either volume groups (RAID 0, 1, 5 or 6) or Dynamic Disk Pools (DDP).
@@ -26,18 +26,18 @@ Fields, match and filter syntax: see the eseries_get description.
 
 ## Write operations
 Create/update/delete operations remain as dedicated typed tools. They take object names, not ids.
+When a write requires consent the user has not given, explain what the operation would affect, ask for explicit consent, and wait. A required tool flag is not authorization to proceed.
 `
 
-const ListSystems = `List all E-Series storage systems registered in the server configuration. Returns system names with the array name, model, SANtricity controller firmware version and status.
-USE THIS FIRST: Always call this before any other tool to discover valid system names.`
+const ListSystems = `List all E-Series storage systems registered in the server configuration. Returns name (the registered name to use as system_name), array_name (the display name), model, SANtricity controller firmware version, and status.`
 
 const CreateStoragePool = `Create a storage pool on a storage system by system name: a volume group (raid0, raid1, raid5, raid6) or a Dynamic Disk Pool (ddp). Give either drive_ids or drive_count; with drive_count the storage system picks the recommended unassigned drives. A Dynamic Disk Pool needs at least 11 drives.`
-const ModifyStoragePool = `Rename or delete a storage pool (volume group or Dynamic Disk Pool) on a storage system by system name. Deletion requires delete_volumes=true even for an apparently empty pool, because the controller can cascade and another client can add volumes before deletion. This deletes the pool and all its volumes, including thin volumes.`
+const ModifyStoragePool = `Rename or delete a storage pool (volume group or Dynamic Disk Pool) on a storage system by system name. Deletion requires delete_volumes=true even for an apparently empty pool, because the controller can cascade and another client can add volumes before deletion. This deletes the pool and all its volumes, including thin volumes. If the user has not authorized all of that, ask for explicit confirmation covering the pool and all its volumes, including thin volumes.`
 
 const CreateVolume = `Create a volume in a storage pool on a storage system by system name. Hosts see E-Series volumes as LUNs once they are mapped with create_volume_mapping.`
 const ModifyVolume = `Update or delete a volume on a storage system by system name. Expansion runs in the background and is refused while the volume is still initializing. If both expanding and renaming, the rename is attempted only when the target capacity is observed. An equal target size needs no second expansion. Verify actual state before retrying an unconfirmed result. Deleting a mapped volume fails unless allow_delete_while_mapped is set.`
 
-const CreateHost = `Create a host on a storage system by system name, optionally with its host ports (iSCSI IQNs, FC WWPNs, NVMe-oF host NQNs, IB GUIDs or SAS addresses) and host group.`
+const CreateHost = `Create a host on a storage system by system name, optionally with its host ports (iSCSI IQNs, FC WWPNs, NVMe-oF host NQNs, IB GUIDs or SAS addresses) and host group. If the user names an operating system rather than an exact host type, read /host-types with eseries_get on the target system and use a matching returned code, name, or index. Host type codes vary by controller.`
 const ModifyHost = `Update or delete a host on a storage system by system name. Update renames the host, changes its host type, or moves it into or out of a host group. Use add_host_port and remove_host_port to change its ports.`
 const AddHostPort = `Add host ports (initiators) to a host on a storage system by system name.`
 const RemoveHostPort = `Remove host ports (initiators) from a host on a storage system by system name.`
@@ -51,8 +51,8 @@ const DeleteVolumeMapping = `Delete a volume mapping on a storage system by syst
 const CreateSnapshotGroup = `Create a snapshot group for a volume on a storage system by system name. The snapshot group allocates a repository volume that holds the volume's snapshot images.`
 const ModifySnapshotGroup = `Update or delete a snapshot group on a storage system by system name. Deleting a snapshot group also deletes its snapshot images and repository volume.`
 
-const CreateSnapshot = `Create a snapshot (snapshot image) of a volume in one of its snapshot groups on a storage system by system name. Returns the snapshot sequence number.`
-const DeleteSnapshot = `Delete a snapshot (snapshot image) from a snapshot group on a storage system by system name. E-Series deletes snapshot images oldest first.`
+const CreateSnapshot = `Create a snapshot (snapshot image) of a volume in one of its snapshot groups on a storage system by system name. On success, report that the snapshot was created. Use the sequence number in this result for the new image, if present; a group listing may also contain older images.`
+const DeleteSnapshot = `Delete a snapshot (snapshot image) from a snapshot group on a storage system by system name. E-Series deletes snapshot images oldest first. The success result identifies the deleted image by its snapshot group and sequence number. Use that result to confirm which single image was deleted. A pre-delete listing is not evidence of any other image's current state.`
 
 const ListESeriesEndpoints = `List E-Series REST endpoints in the catalog.
 Paths are relative to the storage system, i.e. /volumes means /devmgr/v2/storage-systems/{system-id}/volumes.
@@ -74,6 +74,7 @@ RULES:
    GOOD: {"system_name":"es1","path":"/volumes","fields":"label,id,capacity,volumeGroupRef,mapped"}
 3. Looking for specific items? Use 'match' instead of fetching everything and searching the result.
    RIGHT: {"system_name":"es1","path":"/volumes","fields":"id,label,capacity","match":{"label":"<volume>"}}
+   For volumes in a storage pool, use the pool's id from /storage-pools as the volumeGroupRef match value on both /volumes and /thin-volumes. For unmapped volumes, use {"mapped":"false"} in match.
 4. To query a resource by id (e.g. /volumes/{volume-id}):
    a. {"system_name":"es1","path":"/volumes","fields":"id","match":{"label":"<volume>"}}
    b. {"system_name":"es1","path":"/volumes/{volume-id}","path_params":{"volume-id":"<id-from-a>"}}

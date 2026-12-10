@@ -13,6 +13,14 @@ on:
     - cron: '53 6 * * *' # Daily UTC; never promotes latest
   workflow_dispatch:
     inputs:
+      release_channel:
+        description: Target the existing private packages or the dedicated preview packages
+        required: true
+        default: private
+        type: choice
+        options:
+          - private
+          - preview
       version:
         description: Versioned image tag (not latest)
         required: true
@@ -73,6 +81,7 @@ jobs:
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel || 'private' }}
           INPUT_VERSION: ${{ inputs.version }}
           PUBLISH_IMAGE: ${{ inputs.publish_image }}
           OVERWRITE_LATEST: ${{ inputs.overwrite_latest }}
@@ -90,6 +99,11 @@ jobs:
             version="$INPUT_VERSION"
             if [[ ! "$version" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || "${version,,}" == latest ]]; then
               echo "version must be a Docker tag other than latest"
+              exit 1
+            fi
+            preview_version="${stable%\$}-preview\.(0|[1-9][0-9]*)$"
+            if [[ "$RELEASE_CHANNEL" == preview && ( ! "$version" =~ $preview_version || "$OVERWRITE_LATEST" == true ) ]]; then
+              echo "The preview channel requires X.Y.Z-preview.N and cannot promote latest"
               exit 1
             fi
             if [[ -n "$EXISTING_DIGEST" && ( ! "$EXISTING_DIGEST" =~ ^sha256:[a-f0-9]{64}$ || "$PUBLISH_IMAGE" == true ) ]]; then
@@ -139,6 +153,7 @@ jobs:
             --label "org.opencontainers.image.version=$VERSION" \
             -t "$local_image" .
           image_id="$(docker image inspect --format '{{.Id}}' "$local_image")"
+          bash .github/scripts/check-image-notices.sh "$local_image"
           bash .github/scripts/smoke-image.sh "$local_image" "$VERSION" "$COMMIT"
           {
             echo "image_id=$image_id"
@@ -214,6 +229,7 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           COMMIT: ${{ github.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel || 'private' }}
         run: |
           set -euo pipefail
           if [[ "$VERSION" == nightly ]]; then
@@ -257,13 +273,32 @@ jobs:
           COMMIT: ${{ !inputs.existing_digest && github.sha || '' }}
           DIGEST: ${{ needs.publish-image.outputs.digest || inputs.existing_digest }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel || 'private' }}
         run: |
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           bash .github/scripts/registry-image.sh verify "$VERSION" "$DIGEST" "$COMMIT" "$IMAGE_ID"
 
-      - name: Report current latest and OCI chart availability
-        if: ${{ inputs.existing_digest && !inputs.publish_chart }}
+      - name: Check out preview notice originals
+        if: ${{ inputs.release_channel == 'preview' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ steps.verify.outputs.commit }}
+          path: verified-source
+
+      - name: Check notices in the freshly pulled preview image
+        if: ${{ inputs.release_channel == 'preview' }}
+        env:
+          DIGEST: ${{ steps.verify.outputs.digest }}
+          RELEASE_CHANNEL: preview
+        run: |
+          set -euo pipefail
+          source .github/scripts/release-targets.sh
+          bash .github/scripts/check-image-notices.sh "$registry@$DIGEST" verified-source
+
+      - name: Report current private latest and OCI chart availability
+        if: ${{ inputs.existing_digest && !inputs.publish_chart && inputs.release_channel != 'preview' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.build.outputs.version }}
@@ -335,12 +370,13 @@ jobs:
           path: release-source
           ref: ${{ needs.verify-image.outputs.commit }}
 
-      - name: Publish and pull back the private chart
+      - name: Publish and pull back the chart
         env:
           VERSION: ${{ needs.build.outputs.version }}
           DIGEST: ${{ needs.verify-image.outputs.digest }}
           COMMIT: ${{ needs.verify-image.outputs.commit }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel || 'private' }}
         run: |
           set -euo pipefail
           bash .github/scripts/install-helm.sh "$RUNNER_TEMP/helm"
@@ -367,6 +403,7 @@ jobs:
           set -euo pipefail
           bash .github/scripts/install-helm.sh "$RUNNER_TEMP/helm"
           bash .github/scripts/check-chart.sh "$RUNNER_TEMP/helm" charts/eseries-mcp nightly
+          bash .github/scripts/check-preview-install.sh "$RUNNER_TEMP/helm"
 
   docs:
     name: Build docs offline

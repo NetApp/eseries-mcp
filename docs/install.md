@@ -1,24 +1,30 @@
 # Installation
 
-Get started by pulling the [prebuilt Docker image](#pull-a-published-image). You don't need Go or a source checkout.
+Get started with the [prebuilt Docker preview image](#pull-the-preview-image). You don't need Go or a source checkout.
 
 For Kubernetes deployments, use the Helm chart documented in [Deploy on Kubernetes with Helm](helm.md).
 
 ## Container Images
 
-### Pull a Published Image
+### Pull the Preview Image
 
-E-Series-MCP publishes `linux/amd64` images to GitHub Container Registry:
+The dedicated preview package is pending publication. Once it is public, this pull does not require a GitHub account or registry login. The image is built for `linux/amd64`; on ARM hosts, Docker needs amd64 emulation.
 
-- `ghcr.io/netapp/eseries-mcp:latest` — stable build; start here.
-- `ghcr.io/netapp/eseries-mcp:nightly` — development build.
+```bash
+ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp-preview:26.12.1-preview.1
+docker pull --platform linux/amd64 "$ESERIES_MCP_IMAGE"
+```
 
-The package is private. Sign in with your GitHub username and a personal access token (classic) with `read:packages`; your account also needs read access to the package. On ARM hosts, Docker needs amd64 emulation.
+If the preview release has not been published, use an authorized [private install](#pull-a-private-image) or [build from source](#building-from-source). Registry access is separate from authentication to the running MCP server and its storage systems.
+
+### Pull a Private Image
+
+The existing package `ghcr.io/netapp/eseries-mcp` is separate from the preview package. Current private release [26.12.0](https://github.com/NetApp/eseries-mcp/releases/tag/26.12.0) is versioned; `latest` tracks the promoted stable build and `nightly` tracks development builds from `main`. For the private package, sign in with your GitHub username and a classic personal access token with `read:packages`. Your account needs read access to the package.
 
 ```bash
 docker login ghcr.io
-ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp:latest
-docker pull "$ESERIES_MCP_IMAGE"
+ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp:26.12.0
+docker pull --platform linux/amd64 "$ESERIES_MCP_IMAGE"
 ```
 
 Keep the same shell for [MCP Client Integration](#mcp-client-integration). If you have repository access but cannot pull from GHCR, [load a prebuilt CI image](#load-a-prebuilt-ci-image).
@@ -51,7 +57,7 @@ docker run -d \
   start --port 8083 --host 0.0.0.0 --read-only
 ```
 
-In Docker, `--host 0.0.0.0` makes the server reachable through the published port. `127.0.0.1` in `-p` limits access to the Docker host. For write tools, omit `--read-only` and configure a SANtricity user with the required permissions.
+In Docker, `--host 0.0.0.0` makes the server reachable through the published port. `127.0.0.1` in `-p` limits access to the Docker host. Use a SANtricity `storage.monitor` account with this read-only setup. To intentionally enable write tools, omit `--read-only` and use a `storage.admin` account only for systems you intend to manage.
 
 Then configure `.vscode/mcp.json` with the Streamable HTTP endpoint. With other MCP clients, use the same endpoint in the client's own configuration format.
 
@@ -66,9 +72,9 @@ Then configure `.vscode/mcp.json` with the Streamable HTTP endpoint. With other 
 }
 ```
 
-Before exposing the server to other machines, configure [MCP OAuth](mcp-oauth.md) and [HTTPS](prepare-eseries.md#serving-over-https-tls).
+Before exposing the server to other machines, configure [MCP OAuth](mcp-oauth.md) and [HTTPS](prepare-eseries.md#serving-over-https-tls). MCP OAuth tokens authenticate clients to this server; SANtricity credentials authenticate the server to storage controllers.
 
-Once connected, try “List all storage systems” from [Usage Examples](examples.md#storage-systems).
+Once connected, try the [storage system inventory prompt](examples.md#storage-systems).
 
 ## Building from Source
 
