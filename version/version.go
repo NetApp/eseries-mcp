@@ -1,4 +1,4 @@
-// © 2026 NetApp, Inc.
+// © 2026 NetApp Inc., and its contributors
 
 package version
 

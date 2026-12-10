@@ -1,4 +1,4 @@
-# © 2026 NetApp, Inc.
+# © 2026 NetApp Inc., and its contributors
 
 # Release builds pass GO_VERSION from .go.env.
 ARG GO_VERSION=1.27.4

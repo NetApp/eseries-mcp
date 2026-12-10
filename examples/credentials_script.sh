@@ -1,5 +1,5 @@
 #!/bin/bash
-# © 2026 NetApp, Inc.
+# © 2026 NetApp Inc., and its contributors
 
 # Example credentials script for eseries-mcp
 # This script receives the storage system address as $1 and optionally the username as $2

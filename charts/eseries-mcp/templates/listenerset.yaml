@@ -1,4 +1,4 @@
-{{/* © 2026 NetApp, Inc. */ -}}
+{{/* © 2026 NetApp Inc., and its contributors */ -}}
 {{- if .Values.listenerSet.enabled -}}
 {{- $fullName := include "eseries-mcp.fullname" . -}}
 apiVersion: gateway.networking.k8s.io/v1

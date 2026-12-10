@@ -1,5 +1,5 @@
 #!/usr/bin/env just --justfile
-# © 2026 NetApp, Inc.
+# © 2026 NetApp Inc., and its contributors
 
 
 VERSION      := `date +%Y.%m.%d | cut -c 3-`

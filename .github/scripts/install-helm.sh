@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# © 2026 NetApp, Inc.
+# © 2026 NetApp Inc., and its contributors
 
 set -euo pipefail
 
