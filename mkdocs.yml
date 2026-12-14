@@ -43,8 +43,6 @@ extra:
   version:
     provider: mike
   social:
-    - icon: fontawesome/brands/discord
-      link: https://github.com/NetApp/eseries-mcp/blob/main/SUPPORT.md#getting-help
     - icon: fontawesome/brands/github
       link: https://github.com/NetApp/eseries-mcp
 

@@ -8,13 +8,9 @@ See the [changelog](CHANGELOG.md) for release and compatibility notes. Storage s
 
 ## Getting Help
 
-Use [GitHub Issues](https://github.com/NetApp/eseries-mcp/issues) for bugs and feature requests if you have repository access. For questions, see [Discord](#discord).
+Use [GitHub Issues](https://github.com/NetApp/eseries-mcp/issues) for bugs, feature requests, and questions if you have repository access.
 
 When reporting a problem, include the E-Series-MCP version or commit, the array model and SANtricity OS version, and the affected tool or deployment method. Remove credentials, tokens, and private addresses from logs and config snippets.
-
-### Discord
-
-[Join NetApp Discord and review the community guidelines](https://discord.gg/NetApp) before asking a question.
 
 ## Documentation
 

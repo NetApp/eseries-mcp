@@ -25,7 +25,7 @@ Start with the [versioned preview image](docs/install.md#pull-the-preview-image)
 
 # Community
 
-See [Getting Help](SUPPORT.md#getting-help) for NetApp Discord and the project's issue tracker. :wave:
+See [Getting Help](SUPPORT.md#getting-help) to report bugs, request features, or ask questions on the project's [GitHub Issues](https://github.com/NetApp/eseries-mcp/issues). :wave:
 
 # Documentation
 
