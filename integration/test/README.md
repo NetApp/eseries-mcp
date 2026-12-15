@@ -211,8 +211,8 @@ schedule never publishes a stable version, a chart, or docs.
 
 Run the workflow manually to choose any of the following options. They are off
 by default. Registry writes run from `main` or a `release/**` branch and are
-serialized across refs. The default `release_channel: private` keeps the
-existing image and chart packages.
+serialized across refs. Use `release_channel: private` for the standard
+packages: the image is public and the OCI chart requires authentication.
 
 - `publish_image` pushes `ghcr.io/netapp/eseries-mcp:<version>`. The
   publishing run must pull the candidate back from GHCR, match its digest,
@@ -239,34 +239,11 @@ existing image and chart packages.
 
 If nightly publication fails, dispatch a fresh `nightly` run from `main`:
 a re-run of an old workflow cannot replace a newer nightly. Once a stable
-release is verified, record its source tag and image digest in GitHub Releases.
+release is verified, record its source tag and image and chart digests in
+GitHub Releases. Attach the matching chart archive to the release so users
+can install it without authenticating to the OCI registry.
 
-#### Preview releases
-
-The `preview` channel accepts only `X.Y.Z-preview.N` and cannot promote
-`latest`. Its image is `ghcr.io/netapp/eseries-mcp-preview:<version>` and its
-chart is `oci://ghcr.io/netapp/preview/charts/eseries-mcp` at the same
-`--version`. The private packages and scheduled `nightly` are unchanged.
-
-To publish a preview:
-
-1. Update both version pins in the [Docker](../../docs/install.md#pull-the-preview-image)
-   and [Helm](../../docs/helm.md#install-the-preview-chart) guides if the
-   planned version changed. Run `.github/scripts/check-preview-install.sh`
-   with the path to Helm and publish from the matching source revision.
-2. Dispatch `release_channel: preview` with the pinned version,
-   `publish_image: true` and `publish_chart: true`. Optionally use
-   `publish_docs: true` for a versioned docs archive. Leave
-   `overwrite_latest` off. Record the verified commit and image and chart
-   digests.
-3. If GHCR created the two preview packages as private, a package admin must
-   make only these two preview packages public. Do not change visibility on
-   the original packages. With empty Docker and Helm credential stores
-   (including no configured credential helper), pull both versioned
-   artifacts. Match the digests and render the downloaded chart to confirm
-   it uses the public image without `--read-only` by default, and renders
-   `--read-only` when `extraArgs: [--read-only]` is set.
-4. Tag the verified source and create a GitHub prerelease at that tag. Record
-   the exact pull references and digests, and attach the verified chart and
-   versioned docs if desired. Check release links from a signed-out client
-   once repository visibility permits.
+The separate `preview` channel is no longer used for distribution. Keep the
+[Docker](../../docs/install.md#pull-the-release-image) and
+[Helm](../../docs/helm.md#install-from-github-releases) guides pinned to the same
+published release.

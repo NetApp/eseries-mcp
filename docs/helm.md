@@ -15,48 +15,35 @@ Install the published E-Series-MCP Helm chart without cloning this repository or
 
 ## Installing
 
-### Install the Preview Chart
+### Install from GitHub Releases
 
-The dedicated preview packages are pending publication. Once both are public,
-neither Helm nor Kubernetes needs a registry login or an `imagePullSecrets`
-entry. The chart and its default `linux/amd64` image come from the same
-versioned preview build:
+Install the chart archive from the [26.12.0 release](https://github.com/NetApp/eseries-mcp/releases/tag/26.12.0).
+It uses the matching public `linux/amd64` image. Neither Helm nor Kubernetes
+needs a registry login or an `imagePullSecrets` entry.
 
 ```bash
-helm install my-release oci://ghcr.io/netapp/preview/charts/eseries-mcp \
-  --version 26.12.1-preview.1
+helm install my-release \
+  https://github.com/NetApp/eseries-mcp/releases/download/26.12.0/eseries-mcp-26.12.0.tgz \
+  --set 'extraArgs[0]=--read-only'
 ```
 
-The preview chart registers both read and write MCP tools by default, with no
-storage systems configured. To connect it to arrays, follow
+This command registers only read tools. To connect it to arrays, follow
 [Configuration](#configuration) and choose the
-[SANtricity role](#storage-access-and-read-only-mode) you need. If the preview
-packages have not been published, use the authorized private or local paths below.
+[SANtricity role](#storage-access-and-read-only-mode) you need. For settings
+specific to the installed chart, see the [26.12.0 Helm guide](https://github.com/NetApp/eseries-mcp/blob/26.12.0/docs/helm.md).
 
-### Install the Private Chart
+### Install from the Private OCI Registry
 
-The [26.12.0 release](https://github.com/NetApp/eseries-mcp/releases/tag/26.12.0)
-has a published Helm chart that defaults to the matching `ghcr.io/netapp/eseries-mcp:26.12.0`
-image. Both packages are private. Set `GITHUB_USER` to your GitHub username
-and `GHCR_TOKEN` to a personal access token (classic) with `read:packages`;
-your account also needs read access to both packages.
-
-Helm's registry login authenticates the chart pull only. Create a
-[registry pull Secret](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
-in the release namespace so Kubernetes can pull the image. This example uses
-an existing Secret named `ghcr-pull`.
+The same chart is available from the private OCI registry. Set `GITHUB_USER`
+to your GitHub username and `GHCR_TOKEN` to a classic personal access token
+with `read:packages`. Your account needs read access to the chart package.
+The image is public, so Kubernetes does not need a pull Secret.
 
 ```bash
 printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_USER" --password-stdin
 helm install my-release oci://ghcr.io/netapp/charts/eseries-mcp \
-  --version 26.12.0 --set 'imagePullSecrets[0].name=ghcr-pull' --set 'extraArgs[0]=--read-only'
+  --version 26.12.0 --set 'extraArgs[0]=--read-only'
 ```
-
-See the [chart package](https://github.com/orgs/NetApp/packages/container/package/charts%2Feseries-mcp)
-for available versions. If you have release access but cannot pull the OCI chart,
-download `eseries-mcp-26.12.0.tgz` from the release and use that file in place of
-the OCI URL and omit `--version`. Kubernetes still needs access to the image.
-This example passes `--read-only` to register only read tools.
 
 ### Install from a Local Checkout
 
@@ -239,7 +226,7 @@ readinessProbe:
     scheme: HTTPS
 ```
 
-Pass `-f mcp-tls.yaml` to the [versioned preview install](#install-the-preview-chart).
+Pass `-f mcp-tls.yaml` to your Helm install command.
 Use an `https://` URL with the certificate's hostname and configure a client with
 an [MCP access token](mcp-oauth.md#mcp-client-integration).
 
@@ -293,9 +280,9 @@ For example, with your configuration values in `values.yaml`:
 helm upgrade --install my-release ./charts/eseries-mcp -f values.yaml
 ```
 
-Or, for a release installed from the OCI chart:
-
-Use the OCI URL in place of `./charts/eseries-mcp` and pass `--version` with the published chart version.
+For a published chart, use the GitHub release archive URL or the OCI URL in
+place of `./charts/eseries-mcp`. With the OCI URL, pass `--version` with the
+published chart version.
 
 ## Uninstall
 
