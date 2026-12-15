@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       release_channel:
-        description: Target the existing private packages or the dedicated preview packages
+        description: Use private for the standard release packages; the separate preview channel is not used for distribution
         required: true
         default: private
         type: choice
@@ -297,7 +297,7 @@ jobs:
           source .github/scripts/release-targets.sh
           bash .github/scripts/check-image-notices.sh "$registry@$DIGEST" verified-source
 
-      - name: Report current private latest and OCI chart availability
+      - name: Report latest image and private OCI chart availability
         if: ${{ inputs.existing_digest && !inputs.publish_chart && inputs.release_channel != 'preview' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

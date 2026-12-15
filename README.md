@@ -21,7 +21,7 @@ E-Series-MCP is built with Go. See the [Apache License 2.0](LICENSE).
 
 ## Get started with Docker
 
-Start with the [versioned preview image](docs/install.md#pull-the-preview-image) or the [matching Helm chart](docs/helm.md#install-the-preview-chart). Neither requires a source build. The install guides distinguish the no-login preview path after publication from the existing private packages.
+Pull the [versioned Docker image](docs/install.md#pull-the-release-image) or install the [matching Helm chart](docs/helm.md#install-from-github-releases). Neither requires a registry login or a source build.
 
 # Community
 

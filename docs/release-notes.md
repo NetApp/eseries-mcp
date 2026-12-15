@@ -1,9 +1,9 @@
 # Release Notes
 
 - [Changelog](https://github.com/NetApp/eseries-mcp/blob/main/CHANGELOG.md)
-- [GitHub Releases](https://github.com/NetApp/eseries-mcp/releases), when available to you
+- [GitHub Releases](https://github.com/NetApp/eseries-mcp/releases)
 
-The [Docker preview image](install.md#pull-the-preview-image) and [Helm preview chart](helm.md#install-the-preview-chart) use matching version pins. See the corresponding GitHub prerelease for verified artifact digests once it is published.
+The [26.12.0 release](https://github.com/NetApp/eseries-mcp/releases/tag/26.12.0) provides the matching [Docker image](install.md#pull-the-release-image) and [Helm chart](helm.md#install-from-github-releases). Neither download requires signing in.
 
 ## Versioned documentation
 

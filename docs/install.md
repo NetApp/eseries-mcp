@@ -1,33 +1,21 @@
 # Installation
 
-Get started with the [prebuilt Docker preview image](#pull-the-preview-image). You don't need Go or a source checkout.
+Get started with the [prebuilt Docker image](#pull-the-release-image). You don't need Go or a source checkout.
 
 For Kubernetes deployments, use the Helm chart documented in [Deploy on Kubernetes with Helm](helm.md).
 
 ## Container Images
 
-### Pull the Preview Image
+### Pull the Release Image
 
-The dedicated preview package is pending publication. Once it is public, this pull does not require a GitHub account or registry login. The image is built for `linux/amd64`; on ARM hosts, Docker needs amd64 emulation.
-
-```bash
-ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp-preview:26.12.1-preview.1
-docker pull --platform linux/amd64 "$ESERIES_MCP_IMAGE"
-```
-
-If the preview release has not been published, use an authorized [private install](#pull-a-private-image) or [build from source](#building-from-source). Registry access is separate from authentication to the running MCP server and its storage systems.
-
-### Pull a Private Image
-
-The existing package `ghcr.io/netapp/eseries-mcp` is separate from the preview package. Current private release [26.12.0](https://github.com/NetApp/eseries-mcp/releases/tag/26.12.0) is versioned; `latest` tracks the promoted stable build and `nightly` tracks development builds from `main`. For the private package, sign in with your GitHub username and a classic personal access token with `read:packages`. Your account needs read access to the package.
+The [26.12.0 release image](https://github.com/NetApp/eseries-mcp/releases/tag/26.12.0) is public on GHCR. No GitHub account or registry login is required. The image is built for `linux/amd64`; on ARM hosts, Docker needs amd64 emulation.
 
 ```bash
-docker login ghcr.io
 ESERIES_MCP_IMAGE=ghcr.io/netapp/eseries-mcp:26.12.0
 docker pull --platform linux/amd64 "$ESERIES_MCP_IMAGE"
 ```
 
-Keep the same shell for [MCP Client Integration](#mcp-client-integration). If you have repository access but cannot pull from GHCR, [load a prebuilt CI image](#load-a-prebuilt-ci-image).
+Keep the same shell for [MCP Client Integration](#mcp-client-integration). If you cannot pull from GHCR, [load a prebuilt CI image](#load-a-prebuilt-ci-image) or [build from source](#building-from-source). Authentication to the running MCP server and storage systems is separate.
 
 ### Load a Prebuilt CI Image
 

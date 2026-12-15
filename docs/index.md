@@ -51,6 +51,6 @@ graph LR
 
 ## Next Steps
 
-- [Get started with Docker](install.md#pull-the-preview-image) or [Helm](helm.md#install-the-preview-chart) using the versioned preview
+- [Get started with Docker](install.md#pull-the-release-image) or [Helm](helm.md#install-from-github-releases) using the published release
 - [Configure Environment Variables](install.md#configuration)
 - Try the [Usage Examples](examples.md)
