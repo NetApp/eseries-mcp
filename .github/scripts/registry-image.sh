@@ -43,8 +43,22 @@ case "${1:?operation}" in
         exit 0
       fi
       if [[ "$result" != "ERROR: $target: not found" ]]; then
-        printf '%s\n' "$result" >&2
-        exit 1
+        # GHCR can deny a manifest lookup before the preview package's first
+        # push. Confirm that package metadata also reports it missing. A
+        # private package hidden from this token cannot grant it push access.
+        if [[ "${RELEASE_CHANNEL:-private}" != preview || "$result" != $'error from registry: denied\ndenied' ]]; then
+          printf '%s\n' "$result" >&2
+          exit 1
+        fi
+        package_api="orgs/NetApp/packages/container/${registry##*/}"
+        if metadata="$(gh api "$package_api" --jq .name 2>&1)"; then
+          printf 'Cannot resolve %s in existing package %s; refusing to push.\n' "$target" "$metadata" >&2
+          exit 1
+        elif [[ "$metadata" != *'(HTTP 404)'* ]]; then
+          printf 'Cannot establish whether the preview image package exists: %s\n' "$metadata" >&2
+          exit 1
+        fi
+        printf 'Preview image package not found; attempting first publish of %s.\n' "$target"
       fi
     fi
     push_log="$(docker tag "$local_image" "$target" && docker push "$target")"
