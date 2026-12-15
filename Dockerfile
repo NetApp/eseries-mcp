@@ -1,7 +1,7 @@
 # © 2026 NetApp Inc., and its contributors
 
 # Release builds pass GO_VERSION from .go.env.
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS builder
 
 SHELL ["/bin/bash", "-c"]
