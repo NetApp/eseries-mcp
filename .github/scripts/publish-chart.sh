@@ -13,24 +13,22 @@ package_api="orgs/NetApp/packages/container/$chart_package"
 chart_version="$version"
 [[ "$version" != nightly ]] || chart_version=1.0.0-nightly
 
-# The original chart namespace stays private. A dedicated preview package may
-# be private at bootstrap or public after maintainers change its visibility.
+# Packages may be private at bootstrap or public for anonymous pulls.
 accept_visibility() {
-  [[ "$1" == private || ( "${RELEASE_CHANNEL:-private}" == preview && "$1" == public ) ]]
+  [[ "$1" == private || "$1" == public ]]
 }
-anonymous="$(curl -q --silent --show-error --output /dev/null --write-out '%{http_code}' \
-  --get --data-urlencode 'service=ghcr.io' \
-  --data-urlencode "scope=repository:$chart_repo/eseries-mcp:pull" https://ghcr.io/token)"
-if [[ "${RELEASE_CHANNEL:-private}" == private ]]; then
-  [[ "$anonymous" == 401 || "$anonymous" == 403 ]] || {
-    echo "Expected GHCR to deny anonymous access to the chart namespace (HTTP $anonymous)" >&2
-    exit 1
-  }
-fi
+
 package_exists=true
 if visibility="$(gh api "$package_api" --jq .visibility 2>&1)"; then
   accept_visibility "$visibility" || { echo "Unexpected chart package visibility: $visibility" >&2; exit 1; }
-elif [[ "$visibility" == *'(HTTP 404)'* && ( "$anonymous" == 401 || "$anonymous" == 403 ) ]]; then
+elif [[ "$visibility" == *'(HTTP 404)'* ]]; then
+  anonymous="$(curl -q --silent --show-error --output /dev/null --write-out '%{http_code}' \
+    --get --data-urlencode 'service=ghcr.io' \
+    --data-urlencode "scope=repository:$chart_repo/eseries-mcp:pull" https://ghcr.io/token)"
+  [[ "$anonymous" == 401 || "$anonymous" == 403 ]] || {
+    printf 'Chart metadata returned 404 but GHCR returned HTTP %s; refusing to publish.\n' "$anonymous" >&2
+    exit 1
+  }
   package_exists=false
 else
   printf 'Cannot establish chart package visibility: %s\n' "$visibility" >&2
@@ -44,7 +42,7 @@ bash "$(dirname "$0")/package-chart.sh" "$helm" "$source_chart" "$version" "$tem
 archive="$temp/eseries-mcp-$chart_version.tgz"
 mode=secure
 if [[ "${RELEASE_CHANNEL:-private}" == private ]] && ! grep -q '^allowWrites:' "$source_chart/values.yaml"; then
-  # Older private releases can still be checked without expecting new defaults.
+  # Older releases can still be checked without expecting new defaults.
   mode=legacy
 fi
 bash "$(dirname "$0")/check-chart.sh" "$helm" "$archive" "$version" "$registry" "$mode"

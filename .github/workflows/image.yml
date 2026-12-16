@@ -297,7 +297,7 @@ jobs:
           source .github/scripts/release-targets.sh
           bash .github/scripts/check-image-notices.sh "$registry@$DIGEST" verified-source
 
-      - name: Report latest image and private OCI chart availability
+      - name: Report latest image and OCI chart availability
         if: ${{ inputs.existing_digest && !inputs.publish_chart && inputs.release_channel != 'preview' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
