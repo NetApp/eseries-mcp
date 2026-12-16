@@ -211,8 +211,9 @@ schedule never publishes a stable version, a chart, or docs.
 
 Run the workflow manually to choose any of the following options. They are off
 by default. Registry writes run from `main` or a `release/**` branch and are
-serialized across refs. Use `release_channel: private` for the standard
-packages: the image is public and the OCI chart requires authentication.
+serialized across refs. Use `release_channel: private` for the standard image
+and OCI chart packages, which both support anonymous pulls. `private` is the
+historical workflow input value, not the package visibility.
 
 - `publish_image` pushes `ghcr.io/netapp/eseries-mcp:<version>`. The
   publishing run must pull the candidate back from GHCR, match its digest,
@@ -230,8 +231,8 @@ packages: the image is public and the OCI chart requires authentication.
   official chart at that image's source commit, pushes to
   `oci://ghcr.io/netapp/charts/eseries-mcp`, and pulls and renders the chart.
   The chart version is `1.0.0-nightly` for `nightly`, otherwise the supplied
-  Docker-compatible SemVer. If package access is denied, check that the
-  private chart has granted Actions access to `NetApp/eseries-mcp`.
+  Docker-compatible SemVer. If publication is denied, check that the chart
+  package has granted write access to Actions in `NetApp/eseries-mcp`.
 - `publish_docs` builds a versioned site from the selected source and uploads
   it as a private Actions artifact. There is no `gh-pages` push or Pages
   deployment. See [Release Notes](../../docs/release-notes.md#versioned-documentation)
@@ -240,8 +241,8 @@ packages: the image is public and the OCI chart requires authentication.
 If nightly publication fails, dispatch a fresh `nightly` run from `main`:
 a re-run of an old workflow cannot replace a newer nightly. Once a stable
 release is verified, record its source tag and image and chart digests in
-GitHub Releases. Attach the matching chart archive to the release so users
-can install it without authenticating to the OCI registry.
+GitHub Releases. Attach the matching chart archive to the release as an
+alternative to the public OCI chart.
 
 The separate `preview` channel is no longer used for distribution. Keep the
 [Docker](../../docs/install.md#pull-the-release-image) and

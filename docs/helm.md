@@ -32,15 +32,12 @@ This command registers only read tools. To connect it to arrays, follow
 [SANtricity role](#storage-access-and-read-only-mode) you need. For settings
 specific to the installed chart, see the [26.12.0 Helm guide](https://github.com/NetApp/eseries-mcp/blob/26.12.0/docs/helm.md).
 
-### Install from the Private OCI Registry
+### Install from the OCI Registry
 
-The same chart is available from the private OCI registry. Set `GITHUB_USER`
-to your GitHub username and `GHCR_TOKEN` to a classic personal access token
-with `read:packages`. Your account needs read access to the chart package.
-The image is public, so Kubernetes does not need a pull Secret.
+The [OCI chart](https://github.com/orgs/NetApp/packages/container/package/charts%2Feseries-mcp)
+and its matching image are public. No registry login or pull Secret is required.
 
 ```bash
-printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_USER" --password-stdin
 helm install my-release oci://ghcr.io/netapp/charts/eseries-mcp \
   --version 26.12.0 --set 'extraArgs[0]=--read-only'
 ```
